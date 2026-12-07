@@ -11,11 +11,11 @@ import httpx
 from . import paths, sources
 from .collate import collate
 from .config import Config
-from .llm import ChatModel, OpenAICompatible
+from .llm import ChatModel, from_config
 from .models import Edition
 from .render import deliver
 from .store import Store
-from .write import write_edition
+from .write import TOP_SECTION, write_edition
 
 
 @dataclass
@@ -65,9 +65,12 @@ def brief(
     items = [i for i in items if i.source_id in configured]
 
     top, sectors = collate(items, config, spec)
-    if use_llm and model is None and config.profile.llm:
-        model = OpenAICompatible(config.profile.llm)
-    edition = write_edition(spec.title, name, top, sectors, model=model if use_llm else None, now=now)
+    notes: list[str] = []
+    if use_llm and model is None:
+        model = from_config(config.profile.llm, notes)
+    plan = [(TOP_SECTION, top)] + list(sectors.items())
+    edition = write_edition(spec.title, name, plan, model=model if use_llm else None, now=now)
+    edition.notes = notes + edition.notes
     if report:
         edition.source_errors = report.errors
     written = deliver(edition, config.profile.sinks, config.home / "editions")

@@ -34,9 +34,10 @@ class Item:
     summary: str
     publisher: str
     published: datetime | None
-    kind: str = "news"  # news | primary (government / official record) | community
+    kind: str = "news"  # news | primary (official record) | community | reference
     private: bool = False
     id: str = ""
+    text: str = ""  # extracted article text, when fetched
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -64,6 +65,8 @@ class Story:
         """Sourcing grade shown to the reader."""
         if any(i.kind == "primary" for i in self.items):
             return "primary record"
+        if all(i.kind == "reference" for i in self.items):
+            return "reference"
         if len(self.publishers) >= 2:
             return "corroborated"
         if any(i.kind == "community" for i in self.items):
@@ -111,5 +114,6 @@ class Edition:
     citations: list[Citation]
     writer: str  # "extractive" or the LLM model name
     lead: WrittenStory | None = None  # extractive editions promote the top story to the front
+    question: str | None = None  # set for ask-mode reports
     source_errors: dict[str, str] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)

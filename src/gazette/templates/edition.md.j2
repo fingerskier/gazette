@@ -1,7 +1,8 @@
 ---
 title: {{ e.headline|tojson }}
 edition: {{ e.name }}
-date: {{ e.created.isoformat() }}
+{% if e.question %}question: {{ e.question|tojson }}
+{% endif %}date: {{ e.created.isoformat() }}
 publication: {{ e.title|tojson }}
 writer: {{ e.writer|tojson }}
 sections: {{ e.sections|map(attribute='title')|list|tojson }}

@@ -31,6 +31,21 @@ editions:
 #     path: ~/Documents/gazette
 #     formats: [html]
 
+# Topic aggregates from `gazette ask` -- the raw collected material (article text,
+# official records, background) with publisher, date and URL for every item -- are saved
+# here, with a link appended to a Markdown index. Omit to skip saving.
+# archive:
+#   path: ~/Notes/News
+#   index: README.md
+
+# Ask mode: free, keyless providers. "store" searches what your own sources collected.
+search:
+  providers: [bing_news, google_news, wikipedia, federal_register, hacker_news, store]
+  per_provider: 15
+  extract: 12        # articles to fetch full text for
+  followups: 3       # follow-up searches the model may propose (needs llm)
+  max_stories: 10
+
 # Any OpenAI-compatible endpoint. Omit (or run with --no-llm) for extractive copy.
 # llm:
 #   base_url: http://127.0.0.1:8645/v1     # `hermes proxy start`

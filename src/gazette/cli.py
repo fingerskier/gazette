@@ -128,6 +128,31 @@ def cmd_brief(args) -> int:
     return 0
 
 
+def cmd_ask(args) -> int:
+    from .ask import ask
+
+    config = cfg.load(paths.user_dir(args.home))
+    question = " ".join(args.question)
+    result = ask(config, question, use_llm=not args.no_llm, save=not args.no_save,
+                 followups=not args.no_followups)
+    e = result.edition
+    print(f"searched: {' | '.join(result.queries)}")
+    for name, err in result.errors.items():
+        print(f"  ! {name}: {err}", file=sys.stderr)
+    print(f"{e.headline}  [{e.writer}, {len(e.citations)} citations, {len(result.items)} items]")
+    for note in e.notes:
+        print(f"  note: {note}")
+    for p in result.written:
+        print(p)
+    if result.archived:
+        print(f"archived: {result.archived}")
+    if args.open:
+        html = next((p for p in result.written if p.suffix == ".html"), None)
+        if html:
+            webbrowser.open(html.as_uri())
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="gazette", description="Collate sources into a cited newspaper.")
     ap.add_argument("--home", help="user directory (default $GAZETTE_HOME or ~/.config/gazette)")
@@ -160,6 +185,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-fetch", action="store_true", help="use what is already in the store")
     p.add_argument("--open", action="store_true", help="open the HTML in a browser")
     p.set_defaults(fn=cmd_brief)
+
+    p = sub.add_parser("ask", help="research a topic and write a cited report")
+    p.add_argument("question", nargs="+")
+    p.add_argument("--no-llm", action="store_true", help="extractive copy, no follow-up searches")
+    p.add_argument("--no-followups", action="store_true", help="search the question only")
+    p.add_argument("--no-save", action="store_true", help="do not save the raw aggregate to the archive")
+    p.add_argument("--open", action="store_true", help="open the HTML in a browser")
+    p.set_defaults(fn=cmd_ask)
 
     args = ap.parse_args(argv)
     if args.cmd == "sources" and args.action != "list" and not args.url:

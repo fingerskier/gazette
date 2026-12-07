@@ -15,7 +15,7 @@ from typing import Any
 import yaml
 
 SOURCE_KINDS = ("rss", "federal_register")
-ITEM_KINDS = ("news", "primary", "community")
+ITEM_KINDS = ("news", "primary", "community", "reference")
 
 
 class ConfigError(ValueError):
@@ -73,12 +73,36 @@ class LLMConfig:
     timeout: float = 180.0
 
 
+SEARCH_PROVIDERS = ("bing_news", "google_news", "wikipedia", "federal_register", "hacker_news", "store")
+
+
+@dataclass
+class SearchConfig:
+    """Ask mode: where to search and how deep to go."""
+
+    providers: list[str] = field(default_factory=lambda: list(SEARCH_PROVIDERS))
+    per_provider: int = 15
+    extract: int = 12  # how many articles to fetch full text for
+    followups: int = 3  # follow-up queries the model may propose (0 disables)
+    max_stories: int = 10
+
+
+@dataclass
+class Archive:
+    """Where topic aggregates (raw collected data) are saved, e.g. a knowledge base folder."""
+
+    path: str
+    index: str | None = "README.md"  # a Markdown index that gets a link per saved aggregate
+
+
 @dataclass
 class Profile:
     sectors: list[Sector]
     editions: dict[str, EditionSpec]
     sinks: list[Sink]
     llm: LLMConfig | None
+    search: SearchConfig = field(default_factory=SearchConfig)
+    archive: Archive | None = None
 
 
 @dataclass
@@ -139,7 +163,12 @@ def load_profile(home: Path) -> Profile:
     sinks = [Sink(**s) for s in data.get("sinks") or []]
     llm_raw = data.get("llm")
     llm = LLMConfig(**llm_raw) if llm_raw else None
-    return Profile(sectors=sectors, editions=editions, sinks=sinks, llm=llm)
+    search = SearchConfig(**(data.get("search") or {}))
+    unknown = set(search.providers) - set(SEARCH_PROVIDERS)
+    if unknown:
+        raise ConfigError(f"unknown search providers {sorted(unknown)} (have {SEARCH_PROVIDERS})")
+    archive = Archive(**data["archive"]) if data.get("archive") else None
+    return Profile(sectors=sectors, editions=editions, sinks=sinks, llm=llm, search=search, archive=archive)
 
 
 def load(home: Path) -> Config:

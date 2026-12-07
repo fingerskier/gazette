@@ -52,7 +52,7 @@ ol.refs a { color:var(--ink); }
 <div class="sheet">
 <header class="masthead">
   <h1>{{ e.title }}</h1>
-  <div class="dateline"><span>{{ e.created_local }}</span><span>{{ e.name }} edition</span><span>{{ e.citations|length }} sources cited</span></div>
+  <div class="dateline"><span>{{ e.created_local }}</span><span>{% if e.question %}Report: {{ e.question }}{% else %}{{ e.name }} edition{% endif %}</span><span>{{ e.citations|length }} sources cited</span></div>
 </header>
 
 {% macro seg(s) -%}

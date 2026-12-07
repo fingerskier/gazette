@@ -24,8 +24,20 @@ these those through under very while us u.s news live latest update updates vide
 """.split())
 
 
+SUFFIXES = ("ing", "ers", "ed", "es", "er", "s")
+
+
+def stem(word: str) -> str:
+    """Crude suffix stripping so flood/floods/flooding/flooded compare equal."""
+    for suffix in SUFFIXES:
+        if word.endswith(suffix) and len(word) - len(suffix) >= 4:
+            return word[: -len(suffix)]
+    return word
+
+
 def tokens(text: str) -> set[str]:
-    return {w.strip("'-") for w in _WORD.findall(text.lower()) if w not in STOP and len(w) > 2}
+    words = (w.strip("'-") for w in _WORD.findall(text.lower()))
+    return {stem(w) for w in words if w not in STOP and len(w) > 2}
 
 
 def _signature(item: Item, boilerplate: set[str] = frozenset()) -> set[str]:

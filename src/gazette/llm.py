@@ -22,6 +22,17 @@ class ChatModel(Protocol):
     def complete(self, system: str, user: str) -> str: ...
 
 
+def from_config(cfg: LLMConfig | None, notes: list[str]) -> "OpenAICompatible | None":
+    """Build the configured model, or record why it is unavailable and return None."""
+    if cfg is None:
+        return None
+    try:
+        return OpenAICompatible(cfg)
+    except credentials.SecretError as exc:
+        notes.append(f"LLM writer unavailable ({exc}); used extractive copy")
+        return None
+
+
 class OpenAICompatible:
     def __init__(self, cfg: LLMConfig, transport: httpx.BaseTransport | None = None):
         self.cfg = cfg

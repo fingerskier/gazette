@@ -16,6 +16,7 @@ from .models import Citation, Edition, Item, Section, Segment, Story, WrittenSto
 
 QUALIFIERS = {"unverified", "disputed", "opinion", "uncited", "citation removed"}
 TOP_SECTION = "Top Stories"
+EXCERPT_WORDS = 220
 
 
 class Numbering:
@@ -38,8 +39,18 @@ class Numbering:
 
 
 def lead_item(story: Story) -> Item:
-    """The item that best carries the story: primary records first, then the fullest summary."""
-    return max(story.items, key=lambda i: (i.kind == "primary", len(i.summary), i.published or datetime.min.replace(tzinfo=UTC)))
+    """The item that best carries the story: primary records first, then the fullest copy."""
+    return max(story.items, key=lambda i: (i.kind == "primary", len(i.summary) + min(len(i.text), 400),
+                                           i.published or datetime.min.replace(tzinfo=UTC)))
+
+
+def opening(item: Item, words: int = 70) -> str:
+    """Best short copy for an item: its summary, else the start of its article text."""
+    if len(item.summary) >= 80 or not item.text:
+        return item.summary or f"Reported by {item.publisher}; only the headline was available."
+    head = " ".join(item.text.split()[:words])
+    cut = max(head.rfind(". "), head.rfind(".\u201d"))
+    return head[: cut + 1] if cut > 40 else head + "…"
 
 
 def _distinct_by_publisher(story: Story) -> list[Item]:
@@ -53,7 +64,7 @@ def _distinct_by_publisher(story: Story) -> list[Item]:
 
 def write_extractive(story: Story, numbers: Numbering) -> WrittenStory:
     lead = lead_item(story)
-    body = [Segment(text=lead.summary or lead.title, cites=[numbers.cite(lead)])]
+    body = [Segment(text=opening(lead), cites=[numbers.cite(lead)])]
     others = [i for i in _distinct_by_publisher(story) if i is not lead]
     for item in others[:5]:
         body.append(Segment(text=f"{item.publisher}: {item.title}", cites=[numbers.cite(item)]))
@@ -108,6 +119,13 @@ Reply with one JSON object and nothing else:
 }
 Write 1-3 body paragraphs per story. Keep every story id you were given."""
 
+ASK = """
+
+This edition answers a reader's question: {question}
+The headline and lede should answer it directly from the evidence: what is known, how
+well sourced it is, and what remains unclear. Story copy should stay relevant to the
+question; mention irrelevant items only if they change the answer."""
+
 
 def _evidence(sections: list[tuple[str, list[Story]]], numbers: Numbering) -> tuple[str, dict[str, Story]]:
     lines, index = [], {}
@@ -123,20 +141,22 @@ def _evidence(sections: list[tuple[str, list[Story]]], numbers: Numbering) -> tu
                 num = numbers.cite(item)
                 when = item.published.strftime("%Y-%m-%d %H:%M UTC") if item.published else "undated"
                 lines.append(f"[{num}] {item.publisher} ({item.kind}, {when}): {item.title}\n    {item.summary}")
+                if item.text:
+                    lines.append("    Excerpt: " + " ".join(item.text.split()[:EXCERPT_WORDS]))
     return "\n".join(lines), index
 
 
 def write_edition(
     title: str,
     name: str,
-    top: list[Story],
-    sectors: dict[str, list[Story]],
+    plan: list[tuple[str, list[Story]]],
     model: ChatModel | None = None,
     now: datetime | None = None,
+    question: str | None = None,
 ) -> Edition:
+    """Write an edition from sections of ranked stories. `question` switches to ask mode."""
     now = now or datetime.now(UTC)
     numbers = Numbering()
-    plan = [(TOP_SECTION, top)] + list(sectors.items())
     notes: list[str] = []
     written: dict[int, WrittenStory] = {}
     headline, lede = None, None
@@ -145,7 +165,8 @@ def write_edition(
     if model is not None:
         evidence, index = _evidence(plan, numbers)
         try:
-            reply = parse_json(model.complete(SYSTEM, f"Edition: {name}, {now:%A %B %d, %Y}\n\n{evidence}"))
+            system = SYSTEM + (ASK.format(question=question) if question else "")
+            reply = parse_json(model.complete(system, f"Edition: {name}, {now:%A %B %d, %Y}\n\n{evidence}"))
             valid = numbers.valid
             for raw in reply.get("stories") or []:
                 story = index.get(str(raw.get("id")))
@@ -185,7 +206,8 @@ def write_edition(
 
     lede, sections, lead, citations = _renumber(lede, sections, lead, numbers.citations())
     return Edition(title=title, name=name, created=now, headline=headline, lede=lede,
-                   sections=sections, citations=citations, writer=writer, notes=notes, lead=lead)
+                   sections=sections, citations=citations, writer=writer, notes=notes, lead=lead,
+                   question=question)
 
 
 def _renumber(lede: Segment, sections: list[Section], lead: WrittenStory | None, cites: list[Citation]):

@@ -43,7 +43,7 @@ def publisher_of(source: Source, url: str) -> str:
     return urlsplit(url).netloc.lower().removeprefix("www.")
 
 
-def _struct_time(value) -> datetime | None:
+def struct_time(value) -> datetime | None:
     if not value:
         return None
     return datetime(*value[:6], tzinfo=UTC)
@@ -70,7 +70,7 @@ def fetch_rss(source: Source, client: httpx.Client) -> list[Item]:
         if not link or not title:
             continue
         summary = clean_text(entry.get("summary") or entry.get("description"))
-        published = _struct_time(entry.get("published_parsed") or entry.get("updated_parsed"))
+        published = struct_time(entry.get("published_parsed") or entry.get("updated_parsed"))
         items.append(Item(
             source_id=source.id,
             url=link,
@@ -94,7 +94,7 @@ def fetch_federal_register(source: Source, client: httpx.Client) -> list[Item]:
     """
     p = source.params
     query: list[tuple[str, str]] = [
-        ("order", "newest"),
+        ("order", str(p.get("order", "newest"))),
         ("per_page", str(p.get("per_page", 20))),
         ("fields[]", "title"), ("fields[]", "abstract"), ("fields[]", "html_url"),
         ("fields[]", "publication_date"), ("fields[]", "agencies"), ("fields[]", "type"),

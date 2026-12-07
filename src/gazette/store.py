@@ -26,10 +26,23 @@ CREATE INDEX IF NOT EXISTS items_published ON items(published);
 """
 
 
+COLUMNS = "id, source_id, url, title, summary, publisher, published, kind, private, text"
+
+
+def _row(r) -> Item:
+    return Item(id=r[0], source_id=r[1], url=r[2], title=r[3], summary=r[4], publisher=r[5],
+                published=datetime.fromisoformat(r[6]) if r[6] else None,
+                kind=r[7], private=bool(r[8]), text=r[9])
+
+
 class Store:
     def __init__(self, path: Path):
         self.db = sqlite3.connect(path)
         self.db.executescript(SCHEMA)
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(items)")}
+        if "text" not in cols:
+            self.db.execute("ALTER TABLE items ADD COLUMN text TEXT NOT NULL DEFAULT ''")
+            self.db.commit()
 
     def close(self) -> None:
         self.db.close()
@@ -39,16 +52,24 @@ class Store:
         now = now or datetime.now(UTC)
         before = self.db.total_changes
         self.db.executemany(
-            "INSERT OR IGNORE INTO items VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR IGNORE INTO items "
+            "(id, source_id, url, title, summary, publisher, published, kind, private, first_seen, text) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             [
                 (i.id, i.source_id, i.url, i.title, i.summary, i.publisher,
                  i.published.astimezone(UTC).isoformat() if i.published else None,
-                 i.kind, int(i.private), now.isoformat())
+                 i.kind, int(i.private), now.isoformat(), i.text)
                 for i in items
             ],
         )
+        new = self.db.total_changes - before
+        # Keep the fullest text we have seen for an item.
+        self.db.executemany(
+            "UPDATE items SET text = ? WHERE id = ? AND length(text) < length(?)",
+            [(i.text, i.id, i.text) for i in items if i.text],
+        )
         self.db.commit()
-        return self.db.total_changes - before
+        return new
 
     def recent(self, hours: float, now: datetime | None = None) -> list[Item]:
         """Items published (or, lacking a date, first seen) within the window."""
@@ -56,18 +77,26 @@ class Store:
         cutoff = (now - timedelta(hours=hours)).astimezone(UTC)
         # Date-only sources (e.g. the Federal Register) publish at midnight; compare those by day.
         rows = self.db.execute(
-            "SELECT id, source_id, url, title, summary, publisher, published, kind, private FROM items "
+            f"SELECT {COLUMNS} FROM items "
             "WHERE COALESCE(published, first_seen) >= ? "
             "   OR (published LIKE '%T00:00:00+00:00' AND substr(published, 1, 10) >= ?) "
             "ORDER BY COALESCE(published, first_seen) DESC",
             (cutoff.isoformat(), cutoff.date().isoformat()),
         ).fetchall()
-        return [
-            Item(id=r[0], source_id=r[1], url=r[2], title=r[3], summary=r[4], publisher=r[5],
-                 published=datetime.fromisoformat(r[6]) if r[6] else None,
-                 kind=r[7], private=bool(r[8]))
-            for r in rows
-        ]
+        return [_row(r) for r in rows]
+
+    def search(self, terms: list[str], limit: int = 20) -> list[Item]:
+        """Items whose title or summary contain every term (case-insensitive), newest first."""
+        terms = [t for t in terms if t]
+        if not terms:
+            return []
+        where = " AND ".join("(title || ' ' || summary) LIKE ?" for _ in terms)
+        rows = self.db.execute(
+            f"SELECT {COLUMNS} FROM items WHERE {where} "
+            "ORDER BY COALESCE(published, first_seen) DESC LIMIT ?",
+            [f"%{t}%" for t in terms] + [limit],
+        ).fetchall()
+        return [_row(r) for r in rows]
 
     def count(self) -> int:
         return self.db.execute("SELECT COUNT(*) FROM items").fetchone()[0]
