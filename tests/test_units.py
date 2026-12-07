@@ -5,6 +5,7 @@ import pytest
 from gazette import cli, paths
 from gazette import config as cfg
 from gazette.collate import cluster
+from gazette.config import LLMConfig
 from gazette.models import Item, normalize_url
 
 
@@ -113,3 +114,55 @@ def test_openai_compatible_wire_format(monkeypatch):
     assert seen["body"]["model"] == "m"
     assert [m["role"] for m in seen["body"]["messages"]] == ["system", "user"]
     assert parse_json(reply) == {"headline": "x"}
+
+
+def test_hermes_backend_round_trip():
+    import json
+    import subprocess
+
+    from gazette.llm import HermesModel, LLMError
+
+    seen = {}
+
+    def fake_run(argv, input, **kw):
+        seen["argv"], seen["req"] = argv, json.loads(input)
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps({"content": '{"ok": 1}'}), stderr="")
+
+    cfg = LLMConfig(backend="hermes", provider="anthropic", model="claude-haiku-5-5")
+    model = HermesModel(cfg, runtime=(["/py", "-I"], "/opt/hermes"), run=fake_run)
+    assert model.complete("sys", "usr") == '{"ok": 1}'
+    assert seen["argv"][:3] == ["/py", "-I", "-c"] and "ROOT = '/opt/hermes'" in seen["argv"][3]
+    assert seen["req"]["provider"] == "anthropic" and seen["req"]["messages"][1]["content"] == "usr"
+
+    def failing(argv, input, **kw):
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps({"error": "no credentials"}), stderr="")
+
+    with pytest.raises(LLMError, match="no credentials"):
+        HermesModel(cfg, runtime=(["/py"], "/r"), run=failing).complete("s", "u")
+
+
+def test_llm_config_validation():
+    from gazette.config import ConfigError
+
+    with pytest.raises(ConfigError):
+        LLMConfig(model="m")  # openai backend needs base_url
+    with pytest.raises(ConfigError):
+        LLMConfig(model="m", backend="hermes")  # hermes backend needs provider
+
+
+def test_sector_tag_needs_majority_of_coverage(home):
+    from gazette.collate import tag_sectors
+    from gazette.models import Story
+
+    def item(source, title):
+        return Item(source_id=source, url=f"https://{source}.test/{title}", title=title,
+                    summary="", publisher=source, published=None)
+
+    config = cfg.load(home)
+    wire = Story(items=[item("alpha", "Ship sinks"), item("beta", "Ship sinks"), item("tech", "Ship sinks")])
+    trade = Story(items=[item("tech", "Chip fab opens"), item("alpha", "Chip fab opens")])
+    keyword = Story(items=[item("alpha", "New AI law"), item("beta", "New AI law")])
+    tag_sectors([wire, trade, keyword], config)
+    assert wire.sectors == []  # one tech outlet carrying wire copy
+    assert trade.sectors == []  # tie is not a majority
+    assert keyword.sectors == ["Technology"]

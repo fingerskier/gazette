@@ -106,8 +106,10 @@ def tag_sectors(stories: list[Story], config: Config) -> None:
     for story in stories:
         for sector in config.profile.sectors:
             hit = any(_keyword_hits(sector, i) for i in story.items)
-            tagged = any(tags_by_source.get(i.source_id, set()) & set(sector.tags) for i in story.items)
-            if hit or tagged:
+            # A local or trade outlet carrying wire copy shouldn't pull a national story into
+            # its sector: tags count only when most of the coverage comes from that sector.
+            tagged = sum(bool(tags_by_source.get(i.source_id, set()) & set(sector.tags)) for i in story.items)
+            if hit or tagged * 2 > len(story.items):
                 story.sectors.append(sector.name)
 
 

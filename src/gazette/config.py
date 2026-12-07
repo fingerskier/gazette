@@ -67,10 +67,31 @@ class Sink:
 
 @dataclass
 class LLMConfig:
-    base_url: str
+    """The writer model.
+
+    backend "openai": any OpenAI-compatible endpoint at base_url (api_key is a credential
+    reference such as env:NAME). backend "hermes": borrow a provider already signed in to
+    Hermes Agent (anthropic, openai-codex, xai-oauth, ...); gazette never sees the credential.
+    """
+
     model: str
+    backend: str = "openai"
+    base_url: str | None = None
     api_key: str | None = None  # credential reference
+    provider: str | None = None  # hermes backend: Hermes provider name
     timeout: float = 180.0
+    max_tokens: int = 8000
+
+    def __post_init__(self) -> None:
+        if self.backend not in LLM_BACKENDS:
+            raise ConfigError(f"llm.backend must be one of {LLM_BACKENDS}, not {self.backend!r}")
+        if self.backend == "openai" and not self.base_url:
+            raise ConfigError("llm.base_url is required for the openai backend")
+        if self.backend == "hermes" and not self.provider:
+            raise ConfigError("llm.provider is required for the hermes backend (e.g. anthropic)")
+
+
+LLM_BACKENDS = ("openai", "hermes")
 
 
 SEARCH_PROVIDERS = ("bing_news", "google_news", "wikipedia", "federal_register", "hacker_news", "store")

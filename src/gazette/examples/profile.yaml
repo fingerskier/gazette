@@ -46,8 +46,16 @@ search:
   followups: 3       # follow-up searches the model may propose (needs llm)
   max_stories: 10
 
-# Any OpenAI-compatible endpoint. Omit (or run with --no-llm) for extractive copy.
+# Writer model. Omit (or run with --no-llm) for extractive copy.
+# Any OpenAI-compatible endpoint (Ollama, vLLM, OpenRouter, `hermes proxy`, ...):
 # llm:
-#   base_url: http://127.0.0.1:8645/v1     # `hermes proxy start`
+#   base_url: http://127.0.0.1:11434/v1
 #   model: your-model-name
-#   api_key: env:GAZETTE_LLM_KEY           # optional
+#   api_key: env:GAZETTE_LLM_KEY           # optional; a reference, never the key itself
+#
+# Or a provider you are already signed in to in Hermes Agent (anthropic, openai-codex,
+# xai-oauth, ...). Hermes supplies the credential; gazette never sees it:
+# llm:
+#   backend: hermes
+#   provider: anthropic
+#   model: claude-haiku-5-5
