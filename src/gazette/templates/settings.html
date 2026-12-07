@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Gazette — Desk</title>
+<style>
+:root { --ink:#1a1a1a; --paper:#f7f3ea; --muted:#6b655a; --rule:#1a1a1a; --hair:#cfc7b5; --flag:#8a2b0f;
+  --ok:#2e6b3a; --warn:#b07a00; --bad:#a3260f; --sans:"Helvetica Neue",Arial,sans-serif;
+  --serif:"Iowan Old Style","Charter","Georgia",serif; }
+* { box-sizing:border-box; }
+body { margin:0; background:#d9d4c7; color:var(--ink); font:15px/1.45 var(--serif); }
+.sheet { max-width:1240px; margin:20px auto; background:var(--paper); padding:22px 34px 40px; box-shadow:0 2px 18px rgba(0,0,0,.18); }
+header.mast { display:flex; align-items:flex-end; justify-content:space-between; gap:20px; border-bottom:4px double var(--rule); padding-bottom:8px; }
+.mast h1 { font:900 44px/1 "Old English Text MT","UnifrakturMaguntia","Chomsky","Playfair Display",Georgia,serif; margin:0; }
+.mast .sub { font:600 11px/1.6 var(--sans); text-transform:uppercase; letter-spacing:.14em; color:var(--muted); }
+.mast .actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
+button, .btn { font:600 11px/1 var(--sans); text-transform:uppercase; letter-spacing:.1em; background:var(--ink); color:var(--paper);
+  border:0; border-radius:2px; padding:9px 12px; cursor:pointer; text-decoration:none; display:inline-block; }
+button.ghost { background:transparent; color:var(--ink); border:1px solid var(--ink); }
+button.small { padding:5px 8px; font-size:10px; }
+button.danger { background:var(--bad); }
+button:disabled { opacity:.45; cursor:wait; }
+h2.section { font:700 13px/1 var(--sans); text-transform:uppercase; letter-spacing:.18em; border-top:3px solid var(--rule);
+  border-bottom:1px solid var(--rule); padding:8px 0; margin:30px 0 14px; display:flex; justify-content:space-between; align-items:center; }
+h2.section small { font-weight:500; letter-spacing:.06em; text-transform:none; color:var(--muted); font-size:12px; }
+.label { font:600 10.5px/1 var(--sans); text-transform:uppercase; letter-spacing:.1em; color:var(--muted); }
+input, select { font:14px var(--serif); background:#fffdf7; border:1px solid var(--hair); border-radius:2px; padding:6px 8px; color:var(--ink); }
+input:focus, select:focus { outline:2px solid var(--ink); outline-offset:-1px; }
+
+/* recent editions */
+.press { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:12px; }
+.press a { display:block; color:var(--ink); text-decoration:none; border:1px solid var(--hair); background:#fffdf7; padding:10px 12px; min-height:92px; }
+.press a:hover { border-color:var(--ink); }
+.press .t { font:700 15px/1.2 Georgia,serif; margin-top:6px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+
+/* sources */
+.wire { display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); gap:18px 22px; align-items:start; }
+.desk h3 { font:700 12px/1 var(--sans); text-transform:uppercase; letter-spacing:.14em; margin:0 0 8px; padding-bottom:6px; border-bottom:2px solid var(--c); color:var(--c); display:flex; justify-content:space-between; }
+.desk h3 span { color:var(--muted); font-weight:500; }
+.card { position:relative; border:1px solid var(--hair); border-left:3px solid var(--c); background:#fffdf7; padding:8px 10px 8px; margin-bottom:8px; cursor:pointer; }
+.card:hover { border-color:var(--ink); border-left-color:var(--c); }
+.card.off { opacity:.45; }
+.card .row { display:flex; align-items:center; gap:7px; }
+.card .name { font:700 15px/1.2 Georgia,serif; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.card .dom { font:11.5px var(--sans); color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.card .foot { display:flex; justify-content:space-between; align-items:center; margin-top:4px; font:11px var(--sans); color:var(--muted); }
+.card .err { color:var(--bad); }
+.dot { width:9px; height:9px; border-radius:50%; background:#bbb; flex:none; }
+.dot.ok { background:var(--ok); } .dot.warn { background:var(--warn); } .dot.bad { background:var(--bad); }
+.lock { font:600 9.5px var(--sans); color:var(--flag); border:1px solid var(--flag); border-radius:2px; padding:1px 4px; letter-spacing:.06em; }
+.kind { font:600 9.5px var(--sans); text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+.switch { position:relative; width:30px; height:16px; flex:none; }
+.switch input { opacity:0; width:0; height:0; }
+.switch span { position:absolute; inset:0; background:#c9c2b2; border-radius:16px; transition:.15s; }
+.switch span::before { content:""; position:absolute; width:12px; height:12px; left:2px; top:2px; background:#fff; border-radius:50%; transition:.15s; }
+.switch input:checked + span { background:var(--c, var(--ink)); }
+.switch input:checked + span::before { transform:translateX(14px); }
+.addcard { border:1px dashed var(--muted); background:transparent; padding:10px; margin-bottom:18px; display:flex; gap:8px; }
+.addcard input { flex:1; }
+
+/* sectors */
+.beats { display:grid; grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); gap:18px 24px; }
+.beat { border-top:3px solid var(--c); background:#fffdf7; padding:10px 12px 12px; border-left:1px solid var(--hair); border-right:1px solid var(--hair); border-bottom:1px solid var(--hair); }
+.beat .head { display:flex; align-items:baseline; gap:8px; }
+.beat .head .nm { font:800 22px/1.1 Georgia,serif; color:var(--c); flex:1; }
+.beat .head button { padding:3px 6px; }
+.chart { margin:6px 0 8px; }
+.chips { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
+.chip { display:inline-flex; align-items:center; gap:4px; border:1px solid var(--c); color:var(--c); background:#fff; border-radius:12px;
+  padding:2px 4px 2px 9px; font:13px var(--serif); line-height:1.3; }
+.chip b { font:600 10px var(--sans); color:#fff; background:var(--c); border-radius:9px; padding:1px 5px; }
+.chip.cold { opacity:.5; border-style:dashed; }
+.chip .x { cursor:pointer; color:var(--muted); font:13px var(--sans); padding:0 4px; border:0; background:none; }
+.chip .x:hover { color:var(--bad); }
+.chips input { border:0; border-bottom:1px solid var(--hair); background:transparent; padding:2px 4px; width:120px; font-size:13px; }
+.tagchip { font:600 10px var(--sans); text-transform:uppercase; letter-spacing:.08em; border:1px solid var(--muted); color:var(--muted);
+  border-radius:2px; padding:2px 6px; cursor:pointer; user-select:none; background:transparent; }
+.tagchip.on { background:var(--c, var(--ink)); border-color:var(--c, var(--ink)); color:#fff; }
+
+/* editions */
+.editions { display:grid; grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); gap:18px 24px; }
+.ed { border:1px solid var(--hair); background:#fffdf7; padding:12px 14px; }
+.ed .ttl { font:900 26px/1.1 "Old English Text MT","UnifrakturMaguntia",Georgia,serif; border:0; background:transparent; width:100%; padding:0; }
+.timeline { position:relative; height:34px; margin:12px 0 4px; border-bottom:1px solid var(--ink); }
+.timeline .win { position:absolute; right:0; top:6px; bottom:0; background:repeating-linear-gradient(135deg,var(--ink) 0 2px,transparent 2px 6px); opacity:.85; }
+.timeline .tick { position:absolute; bottom:-16px; font:10px var(--sans); color:var(--muted); transform:translateX(50%); }
+.timeline .tick:first-of-type { transform:none; }
+.timeline .now { position:absolute; right:-1px; top:0; bottom:-4px; width:2px; background:var(--flag); }
+.ed input[type=range] { width:100%; accent-color:var(--ink); margin-top:16px; }
+.steppers { display:flex; gap:18px; margin-top:8px; align-items:center; flex-wrap:wrap; }
+.stepper { display:flex; align-items:center; gap:6px; }
+.stepper button { padding:3px 8px; font-size:13px; }
+.stepper .v { font:700 20px Georgia,serif; min-width:22px; text-align:center; }
+.ed .bar { display:flex; gap:8px; margin-top:12px; justify-content:space-between; align-items:center; }
+
+/* back office */
+.office { display:grid; grid-template-columns:1fr 1fr; gap:24px; }
+.panel { border:1px solid var(--hair); background:#fffdf7; padding:12px 14px; }
+.panel h4 { font:800 20px Georgia,serif; margin:0 0 4px; }
+.panel p { margin:0 0 10px; color:var(--muted); font-size:13.5px; }
+.field { display:grid; grid-template-columns:110px 1fr; gap:8px; align-items:center; margin-bottom:8px; }
+.result { font:13px var(--sans); margin-top:8px; }
+.result.ok { color:var(--ok); } .result.bad { color:var(--bad); }
+
+dialog { border:1px solid var(--ink); background:var(--paper); padding:18px 20px; width:min(520px,92vw); box-shadow:0 8px 40px rgba(0,0,0,.35); }
+dialog::backdrop { background:rgba(30,25,15,.35); }
+dialog h3 { font:800 24px Georgia,serif; margin:0 0 2px; }
+dialog .dom { font:12px var(--sans); color:var(--muted); margin-bottom:12px; word-break:break-all; }
+dialog .latest { margin:0 0 12px; padding-left:18px; font-size:14px; }
+dialog .bar { display:flex; justify-content:space-between; margin-top:14px; gap:8px; }
+dialog .hint { font:12px var(--sans); color:var(--muted); margin:-2px 0 10px 118px; }
+#toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--paper); font:13px var(--sans);
+  padding:10px 16px; border-radius:2px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:80vw; }
+#toast.show { opacity:1; } #toast.bad { background:var(--bad); }
+.muted { color:var(--muted); }
+@media (max-width:800px) { .office { grid-template-columns:1fr; } .sheet { padding:16px; } }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header class="mast">
+    <div>
+      <h1>The Gazette</h1>
+      <div class="sub">Editor's desk · <span id="home"></span></div>
+    </div>
+    <div class="actions">
+      <span class="label" id="status"></span>
+      <button class="ghost" id="fetchBtn" title="Fetch every enabled source now">Fetch the wires</button>
+      <select id="printSel" aria-label="edition"></select>
+      <button id="printBtn">Print edition</button>
+    </div>
+  </header>
+
+  <h2 class="section">Off the press <small>recent editions and reports</small></h2>
+  <div class="press" id="press"></div>
+
+  <h2 class="section">The wires <small>sources, by the beat they feed · bars show items per day, last 14 days</small></h2>
+  <div class="addcard">
+    <input id="addUrl" placeholder="Paste a site or feed URL to add a source (a site's page is fine; gazette finds its feed)">
+    <button id="addBtn">Find feed</button>
+  </div>
+  <div class="wire" id="wire"></div>
+
+  <h2 class="section">Your beats <small>sectors after Top Stories · chip numbers are stories matched this week; faded chips caught nothing</small>
+    <button class="small ghost" id="newBeat">+ New beat</button></h2>
+  <div class="beats" id="beats"></div>
+
+  <h2 class="section">Press schedule <small>each edition looks back over its window</small>
+    <button class="small ghost" id="newEdition">+ New edition</button></h2>
+  <div class="editions" id="editions"></div>
+
+  <h2 class="section">Back office</h2>
+  <div class="office">
+    <div class="panel">
+      <h4>The morgue</h4>
+      <p>Research from <code>gazette ask</code>: the raw material gathered for a topic (article text, records, background) is filed here as Markdown with an index. Leave empty to keep nothing.</p>
+      <div class="field"><span class="label">Folder</span><input id="archivePath" placeholder="~/Notes/News"></div>
+      <button class="small" id="saveArchive">Save</button>
+      <div class="result muted" id="outputs"></div>
+    </div>
+    <div class="panel">
+      <h4>The writer</h4>
+      <p>The model that writes headlines and copy. Every claim must cite a fetched item; anything it can't back up is marked.</p>
+      <div class="field"><span class="label">Connection</span>
+        <select id="llmBackend"><option value="hermes">Hermes sign-in</option><option value="openai">OpenAI-compatible URL</option><option value="">None (extractive)</option></select></div>
+      <div class="field" data-for="hermes"><span class="label">Provider</span><input id="llmProvider" placeholder="anthropic, openai-codex, xai-oauth"></div>
+      <div class="field" data-for="openai"><span class="label">Base URL</span><input id="llmBase" placeholder="http://127.0.0.1:11434/v1"></div>
+      <div class="field" data-for="openai"><span class="label">Key reference</span><input id="llmKey" placeholder="env:MY_KEY (optional)"></div>
+      <div class="field" data-for="model"><span class="label">Model</span><input id="llmModel" placeholder="claude-haiku-5-5"></div>
+      <button class="small" id="saveLlm">Save</button> <button class="small ghost" id="testLlm">Test the writer</button>
+      <div class="result" id="llmResult"></div>
+    </div>
+  </div>
+</div>
+
+<dialog id="srcDlg"></dialog>
+<div id="toast"></div>
+
+<script>
+const PALETTE = ["#8a2b0f", "#1f4e79", "#2e6b3a", "#7a5c00", "#5b2a6e", "#0f6b6b", "#7a1f4b"];
+let S = null;
+
+async function api(method, path, body) {
+  const res = await fetch(path, {method, headers: {"Content-Type": "application/json", "X-Gazette": "1"},
+                                 body: body === undefined ? undefined : JSON.stringify(body)});
+  const data = await res.json().catch(() => ({error: res.statusText}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+function toast(msg, bad) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.className = "show" + (bad ? " bad" : "");
+  clearTimeout(t._h); t._h = setTimeout(() => t.className = "", bad ? 6000 : 2600);
+}
+async function act(btn, fn, okMsg) {
+  if (btn) btn.disabled = true;
+  try { const r = await fn(); if (r && r.sources) setState(r); else if (r && r.state) setState(r.state); if (okMsg) toast(typeof okMsg === "function" ? okMsg(r) : okMsg); return r; }
+  catch (e) { toast(e.message, true); }
+  finally { if (btn) btn.disabled = false; }
+}
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "style" && typeof v === "object")
+      for (const [prop, val] of Object.entries(v)) prop.startsWith("--") ? n.style.setProperty(prop, val) : (n.style[prop] = val);
+    else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) n.append(k.nodeType ? k : document.createTextNode(k));
+  return n;
+};
+const svgNS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs, ...kids) { const n = document.createElementNS(svgNS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); kids.forEach(k => n.append(k)); return n; }
+function ago(iso) {
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
+}
+
+// --- colours: each beat gets one, general is ink ---------------------------------------
+function colourFor(tag) {
+  if (tag === "general") return "#1a1a1a";
+  const i = S.sectors.findIndex(s => s.tags.includes(tag));
+  return i >= 0 ? PALETTE[i % PALETTE.length] : "#6b655a";
+}
+function groupOf(src) {
+  if (src.tags.includes("general")) return {key: "general", title: "Top Stories", c: "#1a1a1a"};
+  for (const [i, s] of S.sectors.entries())
+    if (s.tags.some(t => src.tags.includes(t))) return {key: s.name, title: s.name, c: PALETTE[i % PALETTE.length]};
+  if (src.item_kind === "primary" || src.kind !== "rss") return {key: "records", title: "Records", c: "#6b655a"};
+  return {key: "unfiled", title: "Unfiled", c: "#6b655a"};
+}
+function allTags() {
+  const tags = new Set(["general"]);
+  S.sectors.forEach(s => s.tags.forEach(t => tags.add(t)));
+  S.sources.forEach(s => s.tags.forEach(t => tags.add(t)));
+  return [...tags];
+}
+
+// --- drawing ----------------------------------------------------------------------------
+function spark(values, c, w = 120, h = 24) {
+  const max = Math.max(1, ...values), bw = w / values.length;
+  const s = svg("svg", {width: w, height: h, viewBox: `0 0 ${w} ${h}`, "aria-hidden": "true"});
+  values.forEach((v, i) => {
+    const bh = v ? Math.max(2, (v / max) * (h - 2)) : 1;
+    s.append(svg("rect", {x: i * bw + 1, y: h - bh, width: bw - 2, height: bh, fill: v ? c : "#cfc7b5",
+                          opacity: i === values.length - 1 ? 1 : .75}, svg("title", {}, `${S.days[i]}: ${v}`)));
+  });
+  return s;
+}
+function area(values, c, w = 330, h = 44) {
+  const max = Math.max(1, ...values), step = w / (values.length - 1);
+  const pts = values.map((v, i) => [i * step, h - 2 - (v / max) * (h - 8)]);
+  const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+  const s = svg("svg", {width: "100%", height: h, viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: "none"});
+  s.append(svg("path", {d: `${line} L${w} ${h} L0 ${h} Z`, fill: c, opacity: .14}));
+  s.append(svg("path", {d: line, fill: "none", stroke: c, "stroke-width": 1.8, "vector-effect": "non-scaling-stroke"}));
+  const last = pts[pts.length - 1];
+  s.append(svg("circle", {cx: last[0] - 1.5, cy: last[1], r: 2.6, fill: c}));
+  return s;
+}
+
+function renderPress() {
+  const box = document.getElementById("press"); box.replaceChildren();
+  if (!S.recent.length) box.append(el("div", {class: "muted"}, "Nothing printed yet. Fetch the wires and print an edition."));
+  S.recent.forEach(r => box.append(el("a", {href: "/read/" + encodeURIComponent(r.file), target: "_blank"},
+    el("div", {class: "label"}, `${r.edition} · ${r.when}`), el("div", {class: "t"}, r.title))));
+}
+
+function renderWire() {
+  const groups = new Map();
+  const order = ["general", ...S.sectors.map(s => s.name), "records", "unfiled"];
+  order.forEach(k => groups.set(k, null));
+  for (const src of S.sources) {
+    const g = groupOf(src);
+    if (!groups.get(g.key)) groups.set(g.key, {...g, items: []});
+    groups.get(g.key).items.push(src);
+  }
+  const wire = document.getElementById("wire"); wire.replaceChildren();
+  for (const g of groups.values()) {
+    if (!g) continue;
+    const on = g.items.filter(s => s.enabled).length;
+    const desk = el("div", {class: "desk", style: {"--c": g.c}},
+      el("h3", {}, g.title, el("span", {}, `${on} of ${g.items.length} on`)));
+    g.items.forEach(src => desk.append(sourceCard(src, g.c)));
+    wire.append(desk);
+  }
+}
+function healthOf(src) {
+  const h = src.health;
+  if (!src.enabled) return {cls: "", text: "off"};
+  if (!h) return {cls: "", text: "not fetched yet"};
+  const fails = h.recent.filter(x => !x).length;
+  if (!h.ok) return {cls: "bad", text: h.error.slice(0, 70), err: true};
+  if (fails) return {cls: "warn", text: `${h.new} new · ${ago(h.at)} · ${fails} recent failure${fails > 1 ? "s" : ""}`};
+  return {cls: "ok", text: `${h.items} items · ${h.new} new · ${ago(h.at)}`};
+}
+function sourceCard(src, c) {
+  const h = healthOf(src);
+  const toggle = el("label", {class: "switch", title: src.enabled ? "On: fetched for every edition" : "Off",
+                              onclick: e => e.stopPropagation()},
+    el("input", {type: "checkbox", checked: src.enabled,
+      onchange: e => act(null, () => api("PATCH", `/api/sources/${src.id}`, {enabled: e.target.checked}),
+                         `${src.name} ${e.target.checked ? "on" : "off"}`)}),
+    el("span"));
+  return el("div", {class: "card" + (src.enabled ? "" : " off"), style: {"--c": c}, onclick: () => editSource(src)},
+    el("div", {class: "row"}, el("span", {class: "dot " + h.cls, title: h.text}), el("span", {class: "name"}, src.name),
+       src.private ? el("span", {class: "lock", title: "Private: uses " + (src.secret || "a private feed")}, "PRIVATE") : null, toggle),
+    el("div", {class: "row", style: {justifyContent: "space-between", marginTop: "3px"}},
+       el("span", {class: "dom"}, src.domain), spark(src.daily, c)),
+    el("div", {class: "foot"}, el("span", {class: h.err ? "err" : ""}, h.text),
+       src.item_kind !== "news" ? el("span", {class: "kind"}, src.item_kind) : null));
+}
+
+function tagPicker(selected, onChange, {general = true} = {}) {
+  const box = el("div", {class: "chips"});
+  const draw = () => {
+    box.replaceChildren();
+    for (const t of new Set([...allTags().filter(t => general || t !== "general"), ...selected])) {
+      box.append(el("button", {type: "button", class: "tagchip" + (selected.includes(t) ? " on" : ""), style: {"--c": colourFor(t)},
+        onclick: () => { selected = selected.includes(t) ? selected.filter(x => x !== t) : [...selected, t]; onChange(selected); draw(); }},
+        t === "general" ? "general (Top Stories)" : t));
+    }
+    box.append(el("input", {placeholder: "+ tag", onkeydown: e => {
+      if (e.key !== "Enter") return; e.preventDefault();
+      const t = e.target.value.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+      if (t && !selected.includes(t)) { selected = [...selected, t]; onChange(selected); }
+      draw(); }}));
+  };
+  draw();
+  return box;
+}
+function field(label, input, hint) {
+  return [el("div", {class: "field"}, el("span", {class: "label"}, label), input), hint ? el("div", {class: "hint"}, hint) : null];
+}
+function kindSelect(value) {
+  const s = el("select", {}, ...S.item_kinds.map(k => el("option", {value: k, selected: k === value}, k)));
+  return s;
+}
+function editSource(src) {
+  const dlg = document.getElementById("srcDlg");
+  let tags = [...src.tags];
+  const name = el("input", {value: src.name});
+  const kind = kindSelect(src.item_kind);
+  const secret = el("input", {value: src.secret || "", placeholder: "env:MY_TOKEN"});
+  const h = src.health;
+  dlg.replaceChildren(
+    el("h3", {}, src.name), el("div", {class: "dom"}, src.url || src.kind),
+    ...field("Name", name),
+    ...field("Tags", tagPicker(tags, t => tags = t), "general puts it in the running for Top Stories; sector tags feed that beat"),
+    ...field("Kind", kind, "primary = official record · community = forums and aggregators · news = reporting"),
+    ...field("Secret", secret, "for private feeds: a reference like env:NAME, used where the URL says {secret}"),
+    h ? el("div", {class: "hint", style: {marginLeft: 0}}, `Last fetch ${ago(h.at)}: ${h.ok ? `${h.items} items, ${h.new} new` : h.error}`) : null,
+    el("div", {class: "bar"},
+      el("button", {class: "danger small", onclick: async () => {
+        if (!confirm(`Remove ${src.name}? Its stored items stay; it just stops being fetched.`)) return;
+        await act(null, () => api("DELETE", `/api/sources/${src.id}`), `Removed ${src.name}`); dlg.close(); }}, "Remove"),
+      el("span", {}, el("button", {class: "ghost small", onclick: () => dlg.close()}, "Cancel"), " ",
+        el("button", {class: "small", onclick: async e => {
+          const r = await act(e.target, () => api("PATCH", `/api/sources/${src.id}`,
+            {name: name.value.trim() || null, tags, item_kind: kind.value, secret: secret.value.trim() || null}), "Saved");
+          if (r) dlg.close(); }}, "Save"))));
+  dlg.showModal();
+}
+async function addSource() {
+  const url = document.getElementById("addUrl").value.trim();
+  if (!url) return;
+  const found = await act(document.getElementById("addBtn"), () => api("POST", "/api/discover", {url}));
+  if (!found) return;
+  const dlg = document.getElementById("srcDlg");
+  let tags = [];
+  const id = el("input", {value: found.suggested_id});
+  const name = el("input", {value: found.title || ""});
+  const kind = kindSelect("news");
+  const secret = el("input", {placeholder: "env:MY_TOKEN (private feeds only)"});
+  dlg.replaceChildren(
+    el("h3", {}, found.title || "New source"), el("div", {class: "dom"}, found.feed_url),
+    found.count != null ? el("div", {class: "label"}, `${found.count} items in the feed now. Latest:`) : el("div", {class: "label"}, "Private feed: not previewed (needs its secret)"),
+    el("ul", {class: "latest"}, ...found.latest.map(t => el("li", {}, t))),
+    ...field("Id", id), ...field("Name", name),
+    ...field("Tags", tagPicker(tags, t => tags = t), "pick the beat(s) it feeds; general = Top Stories"),
+    ...field("Kind", kind), ...field("Secret", secret),
+    el("div", {class: "bar"}, el("span"), el("span", {},
+      el("button", {class: "ghost small", onclick: () => dlg.close()}, "Cancel"), " ",
+      el("button", {class: "small", onclick: async e => {
+        const r = await act(e.target, () => api("POST", "/api/sources", {id: id.value.trim(), kind: "rss", url: found.feed_url,
+          name: name.value.trim(), tags, item_kind: kind.value, secret: secret.value.trim() || null}), `Added ${name.value || id.value}`);
+        if (r) { dlg.close(); document.getElementById("addUrl").value = ""; } }}, "Add source"))));
+  dlg.showModal();
+}
+
+// --- beats ----------------------------------------------------------------------------
+function plainSectors() { return S.sectors.map(s => ({name: s.name, tags: [...s.tags], keywords: [...s.keywords]})); }
+function saveSectors(list, msg) { return act(null, () => api("PUT", "/api/sectors", {sectors: list}), msg); }
+function renderBeats() {
+  const box = document.getElementById("beats"); box.replaceChildren();
+  S.sectors.forEach((s, i) => {
+    const c = PALETTE[i % PALETTE.length];
+    const total = s.daily.reduce((a, b) => a + b, 0);
+    const chips = el("div", {class: "chips"});
+    const ranked = [...s.keywords].sort((a, b) => s.keyword_hits[b] - s.keyword_hits[a]);
+    const maxHit = Math.max(1, ...Object.values(s.keyword_hits));
+    ranked.forEach(kw => {
+      const n = s.keyword_hits[kw] || 0;
+      chips.append(el("span", {class: "chip" + (n ? "" : " cold"), style: {fontSize: (12 + 5 * (n / maxHit)).toFixed(1) + "px"},
+                               title: `${n} stories this week`},
+        kw, n ? el("b", {}, n) : null,
+        el("button", {class: "x", title: "remove", onclick: () => {
+          const list = plainSectors(); list[i].keywords = list[i].keywords.filter(k => k !== kw);
+          saveSectors(list, `Dropped “${kw}”`); }}, "×")));
+    });
+    chips.append(el("input", {placeholder: "+ keyword", onkeydown: e => {
+      if (e.key !== "Enter" || !e.target.value.trim()) return;
+      const list = plainSectors(); list[i].keywords.push(...e.target.value.split(",").map(x => x.trim()).filter(Boolean));
+      saveSectors(list, "Keyword added"); }}));
+    const move = d => { const list = plainSectors(); const [x] = list.splice(i, 1); list.splice(i + d, 0, x); saveSectors(list, "Reordered"); };
+    box.append(el("div", {class: "beat", style: {"--c": c}},
+      el("div", {class: "head"},
+        el("span", {class: "nm"}, s.name),
+        el("span", {class: "label"}, `${total} stories / 14 days`),
+        i > 0 ? el("button", {class: "ghost small", title: "earlier in the paper", onclick: () => move(-1)}, "↑") : null,
+        i < S.sectors.length - 1 ? el("button", {class: "ghost small", title: "later in the paper", onclick: () => move(1)}, "↓") : null,
+        el("button", {class: "ghost small", title: "delete beat", onclick: () => {
+          if (!confirm(`Delete the ${s.name} beat? Its sources keep their tags.`)) return;
+          saveSectors(plainSectors().filter((_, j) => j !== i), `Deleted ${s.name}`); }}, "×")),
+      el("div", {class: "chart"}, area(s.daily, c)),
+      chips,
+      el("div", {class: "label", style: {margin: "10px 0 5px"}}, "Sources tagged"),
+      tagPicker([...s.tags], t => { const list = plainSectors(); list[i].tags = t; saveSectors(list, "Tags saved"); },
+                {general: false})));
+  });
+  if (S.sectors.length > 1) box.append(el("div", {class: "muted", style: {fontSize: "13px", alignSelf: "center"}},
+    "A story lands on the first beat that wants it, so order matters: put narrower beats (a city) before broader ones (its state)."));
+}
+
+// --- editions -------------------------------------------------------------------------
+function renderEditions() {
+  const box = document.getElementById("editions"); box.replaceChildren();
+  const sel = document.getElementById("printSel"); sel.replaceChildren(...S.editions.map(e => el("option", {value: e.name}, e.name)));
+  S.editions.forEach(e => {
+    const MAX = 48;
+    const win = el("div", {class: "win", style: {width: (Math.min(e.window_hours, MAX) / MAX * 100) + "%"}});
+    const label = el("span", {class: "label"});
+    const setLabel = h => label.textContent = `looks back ${h} hours`;
+    setLabel(e.window_hours);
+    const tl = el("div", {class: "timeline"}, win, el("div", {class: "now"}),
+      ...[48, 36, 24, 12].map(h => el("span", {class: "tick", style: {right: (h / MAX * 100) + "%"}}, `−${h}h`)),
+      el("span", {class: "tick", style: {right: "0%"}}, "now"));
+    const range = el("input", {type: "range", min: 2, max: MAX, value: e.window_hours,
+      oninput: ev => { win.style.width = (ev.target.value / MAX * 100) + "%"; setLabel(ev.target.value); },
+      onchange: ev => act(null, () => api("PUT", `/api/editions/${e.name}`, {window_hours: +ev.target.value}), "Window saved")});
+    const stepper = (key, label, lo, hi) => el("div", {class: "stepper"}, el("span", {class: "label"}, label),
+      el("button", {class: "ghost", onclick: () => e[key] > lo && act(null, () => api("PUT", `/api/editions/${e.name}`, {[key]: e[key] - 1}))}, "−"),
+      el("span", {class: "v"}, e[key]),
+      el("button", {class: "ghost", onclick: () => e[key] < hi && act(null, () => api("PUT", `/api/editions/${e.name}`, {[key]: e[key] + 1}))}, "+"));
+    box.append(el("div", {class: "ed"},
+      el("div", {class: "label"}, e.name + " edition"),
+      el("input", {class: "ttl", value: e.title, onchange: ev => act(null, () => api("PUT", `/api/editions/${e.name}`, {title: ev.target.value}), "Title saved")}),
+      tl, range, label,
+      el("div", {class: "steppers"}, stepper("top", "Top stories", 1, 15), stepper("per_sector", "Per beat", 0, 12)),
+      el("div", {class: "bar"},
+        S.editions.length > 1 ? el("button", {class: "ghost small", onclick: () => confirm(`Drop the ${e.name} edition?`) &&
+          act(null, () => api("DELETE", `/api/editions/${e.name}`), "Edition dropped")}, "Drop") : el("span"),
+        el("button", {class: "small", onclick: ev => printEdition(e.name, ev.target)}, "Print now"))));
+  });
+}
+async function printEdition(name, btn) {
+  document.getElementById("status").textContent = `printing ${name}… (about a minute)`;
+  const r = await act(btn, () => api("POST", `/api/print/${name}`), r => `Printed: ${r.headline}`);
+  document.getElementById("status").textContent = "";
+  if (r && r.file) window.open("/read/" + encodeURIComponent(r.file), "_blank");
+}
+
+// --- back office ------------------------------------------------------------------------
+function renderOffice() {
+  document.getElementById("archivePath").value = S.archive ? S.archive.path : "";
+  document.getElementById("outputs").textContent = "Editions are printed to " + S.outputs.join(", ");
+  const l = S.llm || {};
+  document.getElementById("llmBackend").value = S.llm ? l.backend : "";
+  document.getElementById("llmProvider").value = l.provider || "";
+  document.getElementById("llmBase").value = l.base_url || "";
+  document.getElementById("llmKey").value = l.api_key || "";
+  document.getElementById("llmModel").value = l.model || "";
+  showLlmFields();
+}
+function showLlmFields() {
+  const b = document.getElementById("llmBackend").value;
+  document.querySelectorAll("[data-for]").forEach(f => f.style.display =
+    (f.dataset.for === b || (f.dataset.for === "model" && b)) ? "" : "none");
+}
+
+function setState(s) {
+  S = s;
+  document.getElementById("home").textContent = s.home;
+  renderPress(); renderWire(); renderBeats(); renderEditions(); renderOffice();
+}
+
+document.getElementById("addBtn").onclick = addSource;
+document.getElementById("addUrl").onkeydown = e => e.key === "Enter" && addSource();
+document.getElementById("fetchBtn").onclick = e => {
+  document.getElementById("status").textContent = "fetching…";
+  act(e.target, () => api("POST", "/api/fetch"), r => `Fetched ${r.fetched} items, ${r.new} new` +
+      (Object.keys(r.errors).length ? ` · ${Object.keys(r.errors).length} failed` : ""))
+    .finally(() => document.getElementById("status").textContent = "");
+};
+document.getElementById("printBtn").onclick = e => printEdition(document.getElementById("printSel").value, e.target);
+document.getElementById("newBeat").onclick = () => {
+  const name = prompt("Name the beat (e.g. Science, Austin, Energy):");
+  if (!name) return;
+  const tag = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  saveSectors([...plainSectors(), {name, tags: [tag], keywords: [name]}], `Added ${name}`);
+};
+document.getElementById("newEdition").onclick = () => {
+  const name = (prompt("Edition name (e.g. noon, weekend):") || "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+  if (name) act(null, () => api("PUT", `/api/editions/${name}`, {title: "The Gazette", window_hours: 12, top: 6, per_sector: 4}), `Added ${name}`);
+};
+document.getElementById("saveArchive").onclick = e =>
+  act(e.target, () => api("PUT", "/api/archive", {path: document.getElementById("archivePath").value.trim()}), "Morgue saved");
+document.getElementById("llmBackend").onchange = showLlmFields;
+document.getElementById("saveLlm").onclick = e => {
+  const b = document.getElementById("llmBackend").value;
+  const v = id => document.getElementById(id).value.trim() || null;
+  const llm = !b ? null : b === "hermes" ? {backend: "hermes", provider: v("llmProvider"), model: v("llmModel")}
+    : {backend: "openai", base_url: v("llmBase"), api_key: v("llmKey"), model: v("llmModel")};
+  act(e.target, () => api("PUT", "/api/llm", {llm}), "Writer saved");
+};
+document.getElementById("testLlm").onclick = async e => {
+  const out = document.getElementById("llmResult"); out.className = "result muted"; out.textContent = "asking the writer…";
+  const r = await act(e.target, () => api("POST", "/api/llm/test"));
+  if (!r) { out.textContent = ""; return; }
+  out.className = "result " + (r.ok ? "ok" : "bad");
+  out.textContent = r.ok ? `${r.model} answered in ${r.seconds}s: “${r.message}”` : r.message;
+};
+
+api("GET", "/api/state").then(setState).catch(e => toast(e.message, true));
+</script>
+</body>
+</html>

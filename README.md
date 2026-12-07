@@ -16,7 +16,7 @@ paragraph, then sections with numbered citations.
   fetched item is marked unverified, disputed, opinion or uncited. Citations that don't
   point to a fetched item are removed, and the copy is marked "citation removed".
 
-Status: early. Briefs and ask mode work end to end; the settings page, scheduling and the
+Status: early. Briefs, ask mode and the settings desk work end to end; scheduling and the
 agent (MCP) interface come next.
 
 ## Quick start
@@ -25,10 +25,33 @@ agent (MCP) interface come next.
 uv sync
 uv run gazette init                 # creates ~/.config/gazette from examples
 uv run gazette brief --no-llm --open
+uv run gazette serve --open          # the settings desk at http://localhost:8742/
 ```
 
-Set `llm:` in `profile.yaml` to any OpenAI-compatible endpoint (for example `hermes proxy
-start`, Ollama, or a hosted API) to have a model write the copy instead of quoting summaries.
+Set `llm:` in `profile.yaml` to have a model write the copy instead of quoting summaries:
+any OpenAI-compatible endpoint (Ollama, vLLM, a hosted API), or, with `backend: hermes`, a
+provider you are already signed in to in [Hermes Agent](https://github.com/NousResearch/hermes-agent)
+(`anthropic`, `openai-codex`, `xai-oauth`, ...). Hermes supplies the credential; gazette never
+sees it.
+
+## The settings desk
+
+`gazette serve` opens a small local page over the same config files:
+
+- **The wires**: every source as a card under the beat it feeds, with a health dot from its
+  last fetches and a 14-day volume sparkline. Toggle sources on and off, retag them, or paste
+  any site URL to add one (gazette finds the feed and previews it first). Private sources take
+  a secret *reference* such as `env:MY_TOKEN`; the page refuses raw secrets.
+- **Your beats**: each sector's coverage over 14 days, and its keywords as chips sized by how
+  many stories they caught this week, so dead keywords stand out. Add, drop, reorder.
+- **Press schedule**: each edition's look-back window drawn on a timeline, with steppers for
+  story counts and a Print button.
+- **Back office**: where ask-mode research is filed, and which model writes (with a test).
+
+The YAML files stay the source of truth. Edits keep your comments and layout, are validated
+with the engine's own parser before saving, and files whose data did not change are left
+alone. The page listens on localhost only, rejects foreign `Host` headers, and requires a
+custom header on every write.
 
 ## Your data stays out of this repo
 
@@ -60,6 +83,7 @@ gazette sources remove|enable|disable ID
 gazette fetch                      fetch all sources into the store
 gazette brief [EDITION] [--no-llm] [--no-fetch] [--open]
 gazette ask QUESTION... [--no-llm] [--no-followups] [--no-save] [--open]
+gazette serve [--port 8742] [--open]
 ```
 
 Ask mode uses free, keyless providers: Bing News and Google News RSS, Wikipedia, the
@@ -80,9 +104,11 @@ src/gazette/
   store.py      SQLite item store, deduplicated by normalized URL
   collate.py    story clustering, Top Stories and sector ranking
   write.py      extractive or LLM writer; citation validation and qualifiers
-  llm.py        OpenAI-compatible client
+  llm.py        writer models: OpenAI-compatible client, Hermes bridge
   render.py     HTML and Markdown (with frontmatter) renderers and sinks
   pipeline.py   fetch → store → collate → write → render → deliver
+  settings.py   comment-preserving, validated edits to the config files
+  web.py        the settings desk (`gazette serve`)
   cli.py
 ```
 

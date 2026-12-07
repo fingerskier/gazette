@@ -23,6 +23,15 @@ CREATE TABLE IF NOT EXISTS items (
 );
 CREATE INDEX IF NOT EXISTS items_seen ON items(first_seen);
 CREATE INDEX IF NOT EXISTS items_published ON items(published);
+CREATE TABLE IF NOT EXISTS fetches (
+    source_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    ok INTEGER NOT NULL,
+    items INTEGER NOT NULL,
+    new INTEGER NOT NULL,
+    error TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS fetches_source ON fetches(source_id, at);
 """
 
 
@@ -100,3 +109,48 @@ class Store:
 
     def count(self) -> int:
         return self.db.execute("SELECT COUNT(*) FROM items").fetchone()[0]
+
+    def known(self, ids: list[str]) -> set[str]:
+        found: set[str] = set()
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            marks = ",".join("?" * len(chunk))
+            found.update(r[0] for r in self.db.execute(f"SELECT id FROM items WHERE id IN ({marks})", chunk))
+        return found
+
+    def log_fetches(self, rows: list[tuple[str, bool, int, int, str]], at: datetime) -> None:
+        """Record one fetch per source: (source_id, ok, items, new, error)."""
+        self.db.executemany(
+            "INSERT INTO fetches (source_id, at, ok, items, new, error) VALUES (?,?,?,?,?,?)",
+            [(sid, at.isoformat(), int(ok), n, new, err) for sid, ok, n, new, err in rows],
+        )
+        self.db.commit()
+
+    def health(self, runs: int = 5) -> dict[str, dict]:
+        """Latest fetch per source plus how many of the last `runs` fetches failed."""
+        out: dict[str, dict] = {}
+        rows = self.db.execute(
+            "SELECT source_id, at, ok, items, new, error FROM fetches ORDER BY source_id, at DESC"
+        ).fetchall()
+        for sid, at, ok, n, new, err in rows:
+            h = out.setdefault(sid, {"at": at, "ok": bool(ok), "items": n, "new": new, "error": err,
+                                     "recent": []})
+            if len(h["recent"]) < runs:
+                h["recent"].append(bool(ok))
+        return out
+
+    def daily_counts(self, days: int, now: datetime | None = None) -> dict[str, list[int]]:
+        """Items per day for the last `days` days (oldest first), keyed by source."""
+        now = now or datetime.now(UTC)
+        start = (now - timedelta(days=days - 1)).date()
+        day = "substr(COALESCE(published, first_seen), 1, 10)"
+        rows = self.db.execute(
+            f"SELECT source_id, {day}, COUNT(*) FROM items WHERE {day} >= ? GROUP BY 1, 2",
+            (start.isoformat(),),
+        ).fetchall()
+        out: dict[str, list[int]] = {}
+        for key, day, n in rows:
+            idx = (datetime.fromisoformat(day).date() - start).days
+            if 0 <= idx < days:
+                out.setdefault(key, [0] * days)[idx] = n
+        return out

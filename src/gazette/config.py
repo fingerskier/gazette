@@ -165,8 +165,11 @@ def parse_source(raw: dict[str, Any]) -> Source:
 
 
 def load_sources(home: Path) -> list[Source]:
-    data = _read_yaml(home / "sources.yaml")
-    sources = [parse_source(r) for r in data.get("sources") or []]
+    return parse_sources(_read_yaml(home / "sources.yaml"))
+
+
+def parse_sources(data: dict[str, Any]) -> list[Source]:
+    sources = [parse_source(dict(r)) for r in data.get("sources") or []]
     ids = [s.id for s in sources]
     dupes = {i for i in ids if ids.count(i) > 1}
     if dupes:
@@ -175,20 +178,33 @@ def load_sources(home: Path) -> list[Source]:
 
 
 def load_profile(home: Path) -> Profile:
-    data = _read_yaml(home / "profile.yaml")
-    sectors = [Sector(**s) for s in data.get("sectors") or []]
+    return parse_profile(_read_yaml(home / "profile.yaml"))
+
+
+def _build(kind: type, raw: Any, what: str):
+    try:
+        return kind(**raw)
+    except TypeError as exc:
+        raise ConfigError(f"bad {what}: {exc}") from exc
+
+
+def parse_profile(data: dict[str, Any]) -> Profile:
+    sectors = [_build(Sector, s, "sector") for s in data.get("sectors") or []]
+    names = [s.name for s in sectors]
+    if len(set(names)) != len(names):
+        raise ConfigError("sector names must be unique")
     editions = {
-        name: EditionSpec(name=name, **(spec or {}))
+        name: _build(EditionSpec, {"name": name, **(spec or {})}, f"edition {name}")
         for name, spec in (data.get("editions") or {"daily": {}}).items()
     }
-    sinks = [Sink(**s) for s in data.get("sinks") or []]
+    sinks = [_build(Sink, s, "sink") for s in data.get("sinks") or []]
     llm_raw = data.get("llm")
-    llm = LLMConfig(**llm_raw) if llm_raw else None
-    search = SearchConfig(**(data.get("search") or {}))
+    llm = _build(LLMConfig, llm_raw, "llm") if llm_raw else None
+    search = _build(SearchConfig, data.get("search") or {}, "search")
     unknown = set(search.providers) - set(SEARCH_PROVIDERS)
     if unknown:
         raise ConfigError(f"unknown search providers {sorted(unknown)} (have {SEARCH_PROVIDERS})")
-    archive = Archive(**data["archive"]) if data.get("archive") else None
+    archive = _build(Archive, data["archive"], "archive") if data.get("archive") else None
     return Profile(sectors=sectors, editions=editions, sinks=sinks, llm=llm, search=search, archive=archive)
 
 
@@ -197,16 +213,20 @@ def load(home: Path) -> Config:
 
 
 def save_sources(home: Path, sources: list[Source]) -> None:
-    rows = []
-    for s in sources:
-        row: dict[str, Any] = {"id": s.id, "kind": s.kind}
-        defaults = Source(id="", kind="")
-        for key in ("name", "url", "tags", "item_kind", "params", "secret", "headers", "private", "enabled"):
-            value = getattr(s, key)
-            if value != getattr(defaults, key):
-                row[key] = value
-        rows.append(row)
-    path = home / "sources.yaml"
-    tmp = path.with_suffix(".yaml.tmp")
-    tmp.write_text(yaml.safe_dump({"sources": rows}, sort_keys=False, allow_unicode=True), encoding="utf-8")
-    tmp.replace(path)
+    """Rewrite sources.yaml from Source objects, keeping comments on entries that survive."""
+    from .settings import Editor
+
+    ed = Editor(home)
+    ed.replace_sources([source_row(s) for s in sources])
+    ed.save()
+
+
+def source_row(s: Source) -> dict[str, Any]:
+    """A source as it is written in sources.yaml: only the fields that differ from defaults."""
+    row: dict[str, Any] = {"id": s.id, "kind": s.kind}
+    defaults = Source(id="", kind="")
+    for key in ("name", "url", "tags", "item_kind", "params", "secret", "headers", "private", "enabled"):
+        value = getattr(s, key)
+        if value != getattr(defaults, key):
+            row[key] = value
+    return row

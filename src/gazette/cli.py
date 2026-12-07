@@ -7,13 +7,10 @@ import re
 import sys
 import webbrowser
 from importlib import resources
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 from . import config as cfg
 from . import paths, pipeline, sources
-
-_ALT = re.compile(r"<link[^>]+>", re.I)
-
 
 def cmd_init(args) -> int:
     home = paths.user_dir(args.home)
@@ -82,20 +79,10 @@ def cmd_sources(args) -> int:
 
 
 def discover_feed(url: str) -> str:
-    """If url is an HTML page, return the first RSS/Atom feed it advertises."""
-    client = sources.make_client()
-    resp = client.get(url)
-    resp.raise_for_status()
-    ctype = resp.headers.get("content-type", "")
-    if "html" not in ctype:
-        return str(resp.url)
-    for tag in _ALT.findall(resp.text):
-        low = tag.lower()
-        if "alternate" in low and ("rss+xml" in low or "atom+xml" in low):
-            href = re.search(r'href=["\']([^"\']+)', tag, re.I)
-            if href:
-                return urljoin(str(resp.url), href.group(1))
-    raise SystemExit(f"{url} is a web page that advertises no RSS/Atom feed")
+    try:
+        return sources.discover_feed(url, sources.make_client())
+    except sources.DiscoveryError as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 def cmd_fetch(args) -> int:
@@ -153,6 +140,19 @@ def cmd_ask(args) -> int:
     return 0
 
 
+def cmd_serve(args) -> int:
+    from . import web
+
+    home = paths.user_dir(args.home)
+    cfg.load(home)  # fail fast on a broken config
+    url = f"http://{'localhost' if args.host in ('127.0.0.1', '0.0.0.0') else args.host}:{args.port}/"
+    print(f"gazette desk: {url}  (Ctrl-C to stop)")
+    if args.open:
+        webbrowser.open(url)
+    web.serve(home, host=args.host, port=args.port)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="gazette", description="Collate sources into a cited newspaper.")
     ap.add_argument("--home", help="user directory (default $GAZETTE_HOME or ~/.config/gazette)")
@@ -193,6 +193,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-save", action="store_true", help="do not save the raw aggregate to the archive")
     p.add_argument("--open", action="store_true", help="open the HTML in a browser")
     p.set_defaults(fn=cmd_ask)
+
+    p = sub.add_parser("serve", help="open the settings desk in a browser")
+    p.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1, local only)")
+    p.add_argument("--port", type=int, default=8742)
+    p.add_argument("--open", action="store_true", help="open it in a browser")
+    p.set_defaults(fn=cmd_serve)
 
     args = ap.parse_args(argv)
     if args.cmd == "sources" and args.action != "list" and not args.url:

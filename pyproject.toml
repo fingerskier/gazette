@@ -11,7 +11,10 @@ dependencies = [
     "httpx>=0.29.0",
     "jinja2>=3.1.6",
     "pyyaml>=6.0.4",
+    "ruamel-yaml>=0.19.1",
+    "starlette>=1.10.0",
     "trafilatura>=2.4.0",
+    "uvicorn>=0.56.0",
 ]
 
 [project.scripts]
@@ -19,6 +22,7 @@ gazette = "gazette.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
 
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14.0"]

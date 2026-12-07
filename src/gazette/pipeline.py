@@ -27,10 +27,20 @@ class FetchReport:
 
 def fetch(config: Config, client: httpx.Client | None = None, now: datetime | None = None) -> FetchReport:
     client = client or sources.make_client()
+    now = now or datetime.now(UTC)
     items, errors = sources.fetch_all(config.sources, client)
     store = Store(paths.state_dir(config.home) / "gazette.db")
     try:
+        known = store.known([i.id for i in items])
         new = store.add(items, now=now)
+        per_source: dict[str, list[int]] = {}
+        for i in items:
+            counts = per_source.setdefault(i.source_id, [0, 0])
+            counts[0] += 1
+            counts[1] += i.id not in known
+        rows = [(s.id, s.id not in errors, *per_source.get(s.id, [0, 0]), errors.get(s.id, ""))
+                for s in config.sources if s.enabled]
+        store.log_fetches(rows, now)
     finally:
         store.close()
     return FetchReport(fetched=len(items), new=new, errors=errors)

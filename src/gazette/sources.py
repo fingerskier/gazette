@@ -10,7 +10,7 @@ import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import feedparser
 import httpx
@@ -164,3 +164,37 @@ def fetch_all(
             else:
                 items.extend(result)
     return items, errors
+
+
+_LINK_TAG = re.compile(r"<link[^>]+>", re.I)
+
+
+class DiscoveryError(ValueError):
+    pass
+
+
+def discover_feed(url: str, client: httpx.Client) -> str:
+    """If url is an HTML page, return the first RSS/Atom feed it advertises; else url itself."""
+    resp = client.get(url)
+    resp.raise_for_status()
+    if "html" not in resp.headers.get("content-type", ""):
+        return str(resp.url)
+    for tag in _LINK_TAG.findall(resp.text):
+        low = tag.lower()
+        if "alternate" in low and ("rss+xml" in low or "atom+xml" in low):
+            href = re.search(r'href=["\']([^"\']+)', tag, re.I)
+            if href:
+                return urljoin(str(resp.url), html.unescape(href.group(1)))
+    # Many sites serve a feed at a conventional path without advertising it.
+    for path in COMMON_FEED_PATHS:
+        candidate = urljoin(str(resp.url), path)
+        try:
+            r = client.get(candidate)
+        except httpx.HTTPError:
+            continue
+        if r.status_code == 200 and feedparser.parse(r.content).entries:
+            return str(r.url)
+    raise DiscoveryError(f"no RSS/Atom feed found at {url}")
+
+
+COMMON_FEED_PATHS = ("/feed/", "/rss", "/rss.xml", "/feed.xml", "/index.xml", "/atom.xml", "/feeds/posts/default")
