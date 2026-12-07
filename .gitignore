@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+.pytest_cache/
+# Private data never belongs in this public repo. User dirs live elsewhere
+# (~/.config/gazette by default); these catch accidents.
+user/
+editions/
+state/
+*.db
+*.sqlite
+.env
+.env.*

@@ -1,0 +1,74 @@
+"""The brief pipeline: fetch → store → collate → write → render → deliver."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+import httpx
+
+from . import paths, sources
+from .collate import collate
+from .config import Config
+from .llm import ChatModel, OpenAICompatible
+from .models import Edition
+from .render import deliver
+from .store import Store
+from .write import write_edition
+
+
+@dataclass
+class FetchReport:
+    fetched: int
+    new: int
+    errors: dict[str, str] = field(default_factory=dict)
+
+
+def fetch(config: Config, client: httpx.Client | None = None, now: datetime | None = None) -> FetchReport:
+    client = client or sources.make_client()
+    items, errors = sources.fetch_all(config.sources, client)
+    store = Store(paths.state_dir(config.home) / "gazette.db")
+    try:
+        new = store.add(items, now=now)
+    finally:
+        store.close()
+    return FetchReport(fetched=len(items), new=new, errors=errors)
+
+
+def brief(
+    config: Config,
+    edition_name: str | None = None,
+    *,
+    use_llm: bool = True,
+    model: ChatModel | None = None,
+    client: httpx.Client | None = None,
+    now: datetime | None = None,
+    skip_fetch: bool = False,
+) -> tuple[Edition, list[Path], FetchReport | None]:
+    now = now or datetime.now(UTC)
+    editions = config.profile.editions
+    name = edition_name or next(iter(editions))
+    if name not in editions:
+        raise KeyError(f"no edition named {name!r}; have {sorted(editions)}")
+    spec = editions[name]
+
+    report = None if skip_fetch else fetch(config, client, now=now)
+    store = Store(paths.state_dir(config.home) / "gazette.db")
+    try:
+        items = store.recent(spec.window_hours, now=now)
+    finally:
+        store.close()
+
+    # Only consider items from currently configured sources.
+    configured = {s.id for s in config.sources if s.enabled}
+    items = [i for i in items if i.source_id in configured]
+
+    top, sectors = collate(items, config, spec)
+    if use_llm and model is None and config.profile.llm:
+        model = OpenAICompatible(config.profile.llm)
+    edition = write_edition(spec.title, name, top, sectors, model=model if use_llm else None, now=now)
+    if report:
+        edition.source_errors = report.errors
+    written = deliver(edition, config.profile.sinks, config.home / "editions")
+    return edition, written, report

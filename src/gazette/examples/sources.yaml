@@ -1,0 +1,66 @@
+# What to read. Generic examples only -- your real list lives in your user directory.
+#
+# kind:       rss | federal_register
+# tags:       "general" feeds the Top Stories page; other tags can pin a source to a sector
+# item_kind:  news | primary (official record) | community
+# secret:     credential reference (env:NAME); use {secret} in url or headers
+# private:    true for sources only you can access (implied by secret)
+sources:
+  - id: bbc-world
+    kind: rss
+    name: BBC News
+    url: https://feeds.bbci.co.uk/news/world/rss.xml
+    tags: [general]
+  - id: npr-news
+    kind: rss
+    name: NPR
+    url: https://feeds.npr.org/1001/rss.xml
+    tags: [general]
+  - id: guardian-world
+    kind: rss
+    name: The Guardian
+    url: https://www.theguardian.com/world/rss
+    tags: [general]
+  - id: aljazeera
+    kind: rss
+    name: Al Jazeera
+    url: https://www.aljazeera.com/xml/rss/all.xml
+    tags: [general]
+  - id: cbs-news
+    kind: rss
+    name: CBS News
+    url: https://www.cbsnews.com/latest/rss/main
+    tags: [general]
+  - id: abc-news
+    kind: rss
+    name: ABC News
+    url: https://feeds.abcnews.com/abcnews/topstories
+    tags: [general]
+  - id: hacker-news
+    kind: rss
+    name: Hacker News
+    url: https://hnrss.org/frontpage
+    item_kind: community
+    tags: [tech]
+  - id: ars-technica
+    kind: rss
+    name: Ars Technica
+    url: https://feeds.arstechnica.com/arstechnica/index
+    tags: [tech]
+  - id: fda-press
+    kind: rss
+    name: FDA
+    url: https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/press-releases/rss.xml
+    item_kind: primary
+    tags: [health]
+  - id: federal-register
+    kind: federal_register
+    name: Federal Register
+    params:
+      types: [RULE, PRESDOCU]
+      per_page: 25
+  # A private source: the token comes from the environment, never from this file.
+  # - id: my-paid-newsletter
+  #   kind: rss
+  #   url: https://example.com/feed?token={secret}
+  #   secret: env:EXAMPLE_FEED_TOKEN

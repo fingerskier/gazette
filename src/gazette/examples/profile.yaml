@@ -1,0 +1,38 @@
+# What you care about, when editions run, where they go, and which model writes them.
+
+sectors:
+  - name: Technology
+    keywords: [AI, "artificial intelligence", semiconductor, software, cybersecurity, OpenAI, Nvidia]
+    tags: [tech]
+  - name: Health
+    keywords: [FDA, "clinical trial", vaccine, Medicare, "medical device"]
+    tags: [health]
+  - name: Policy & Regulation
+    keywords: [Congress, Senate, "executive order", "Supreme Court", regulation, tariff]
+
+editions:
+  morning:
+    title: The Gazette
+    window_hours: 14
+    top: 6
+    per_sector: 4
+  evening:
+    title: The Evening Gazette
+    window_hours: 10
+    top: 6
+    per_sector: 4
+
+# Where editions are written. Omit to write to <user dir>/editions.
+# sinks:
+#   - kind: dir
+#     path: ~/Notes/News        # e.g. a knowledge base folder
+#     formats: [md]
+#   - kind: dir
+#     path: ~/Documents/gazette
+#     formats: [html]
+
+# Any OpenAI-compatible endpoint. Omit (or run with --no-llm) for extractive copy.
+# llm:
+#   base_url: http://127.0.0.1:8645/v1     # `hermes proxy start`
+#   model: your-model-name
+#   api_key: env:GAZETTE_LLM_KEY           # optional

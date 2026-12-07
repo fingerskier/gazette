@@ -1,0 +1,36 @@
+---
+title: {{ e.headline|tojson }}
+edition: {{ e.name }}
+date: {{ e.created.isoformat() }}
+publication: {{ e.title|tojson }}
+writer: {{ e.writer|tojson }}
+sections: {{ e.sections|map(attribute='title')|list|tojson }}
+sources: {{ e.citations|length }}
+tags: [news, gazette]
+---
+{% macro seg(s) -%}
+{{ s.text }}{% for n in s.cites %}[^{{ n }}]{% endfor %}{% if s.qualifier %} *({{ s.qualifier }})*{% endif %}
+{%- endmacro %}
+# {{ e.headline }}
+
+{% if e.lead %}*{{ e.lead.grade }}*
+
+{% endif %}{{ seg(e.lede) }}
+{% if e.lead %}{% for s in e.lead.body %}
+- {{ seg(s) }}{% endfor %}
+{% endif %}{% for section in e.sections %}
+
+## {{ section.title }}
+{% for st in section.stories %}
+
+### {{ st.headline }}
+
+*{{ st.grade }}{% if st.sectors %} · {{ st.sectors|join(', ') }}{% endif %}*
+
+{% for s in st.body %}{{ seg(s) }}
+
+{% endfor %}{% endfor %}{% endfor %}
+---
+
+{% for c in e.citations %}[^{{ c.number }}]: [{{ c.item.title }}]({{ c.item.url }}) — {{ c.item.publisher }}{% if c.item.published %}, {{ c.item.published.strftime('%Y-%m-%d %H:%M UTC') }}{% endif %}{% if c.item.private %} (private source){% endif %}
+{% endfor %}

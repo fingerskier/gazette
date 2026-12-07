@@ -1,0 +1,166 @@
+"""Source adapters. Each adapter turns one configured Source into Items.
+
+Adapters receive an httpx.Client so tests can inject a mock transport.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from urllib.parse import urlsplit
+
+import feedparser
+import httpx
+
+from . import credentials
+from .config import Source
+from .models import Item
+
+USER_AGENT = "gazette/0.1 (+https://github.com/fingerskier/gazette)"
+Adapter = Callable[[Source, httpx.Client], list[Item]]
+
+_TAG = re.compile(r"<[^>]+>")
+_WS = re.compile(r"\s+")
+
+
+_TRAILERS = re.compile(r"\s*(continue reading|read more|read the full story)\s*(\.{3}|…)?\s*$", re.I)
+
+
+def clean_text(raw: str | None, limit: int = 600) -> str:
+    text = html.unescape(_TAG.sub(" ", raw or ""))
+    text = _TRAILERS.sub("", _WS.sub(" ", text).strip())
+    if len(text) > limit:
+        text = text[:limit].rsplit(" ", 1)[0] + "…"
+    return text
+
+
+def publisher_of(source: Source, url: str) -> str:
+    if source.name:
+        return source.name
+    return urlsplit(url).netloc.lower().removeprefix("www.")
+
+
+def _struct_time(value) -> datetime | None:
+    if not value:
+        return None
+    return datetime(*value[:6], tzinfo=UTC)
+
+
+def _request(source: Source, client: httpx.Client, url: str, **kw) -> httpx.Response:
+    secret = credentials.resolve(source.secret)
+    headers = {k: credentials.fill(v, secret) for k, v in source.headers.items()}
+    resp = client.get(credentials.fill(url, secret), headers=headers, **kw)
+    resp.raise_for_status()
+    return resp
+
+
+def fetch_rss(source: Source, client: httpx.Client) -> list[Item]:
+    resp = _request(source, client, source.url)
+    feed = feedparser.parse(resp.content)
+    if feed.bozo and not feed.entries:
+        raise ValueError(f"unparseable feed: {feed.bozo_exception}")
+    feed_title = clean_text(feed.feed.get("title", ""), 80)
+    items = []
+    for entry in feed.entries:
+        link = entry.get("link")
+        title = clean_text(entry.get("title"), 300)
+        if not link or not title:
+            continue
+        summary = clean_text(entry.get("summary") or entry.get("description"))
+        published = _struct_time(entry.get("published_parsed") or entry.get("updated_parsed"))
+        items.append(Item(
+            source_id=source.id,
+            url=link,
+            title=title,
+            summary=summary,
+            publisher=source.name or feed_title or publisher_of(source, link),
+            published=published,
+            kind=source.item_kind,
+            private=source.private,
+        ))
+    return items
+
+
+FEDREG_API = "https://www.federalregister.gov/api/v1/documents.json"
+
+
+def fetch_federal_register(source: Source, client: httpx.Client) -> list[Item]:
+    """Federal Register documents (rules, proposed rules, notices, presidential docs).
+
+    params: term, agencies (list of slugs), types (RULE, PRORULE, NOTICE, PRESDOCU), per_page
+    """
+    p = source.params
+    query: list[tuple[str, str]] = [
+        ("order", "newest"),
+        ("per_page", str(p.get("per_page", 20))),
+        ("fields[]", "title"), ("fields[]", "abstract"), ("fields[]", "html_url"),
+        ("fields[]", "publication_date"), ("fields[]", "agencies"), ("fields[]", "type"),
+    ]
+    if p.get("term"):
+        query.append(("conditions[term]", str(p["term"])))
+    for agency in p.get("agencies", []):
+        query.append(("conditions[agencies][]", agency))
+    for t in p.get("types", []):
+        query.append(("conditions[type][]", t))
+    resp = _request(source, client, source.url or FEDREG_API, params=query)
+    items = []
+    for doc in resp.json().get("results", []):
+        agencies = ", ".join(a.get("name", "") for a in doc.get("agencies") or [] if a.get("name"))
+        published = None
+        if doc.get("publication_date"):
+            published = datetime.fromisoformat(doc["publication_date"]).replace(tzinfo=UTC)
+        summary = clean_text(doc.get("abstract"))
+        if agencies:
+            summary = f"{doc.get('type', 'Document')} — {agencies}. {summary}".strip()
+        items.append(Item(
+            source_id=source.id,
+            url=doc["html_url"],
+            title=clean_text(doc.get("title"), 300),
+            summary=summary,
+            publisher=source.name or "Federal Register",
+            published=published,
+            kind="primary",
+            private=source.private,
+        ))
+    return items
+
+
+ADAPTERS: dict[str, Adapter] = {
+    "rss": fetch_rss,
+    "federal_register": fetch_federal_register,
+}
+
+
+def make_client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
+    return httpx.Client(
+        headers={"User-Agent": USER_AGENT, "Accept": "*/*"},
+        timeout=httpx.Timeout(20.0),
+        follow_redirects=True,
+        transport=transport,
+    )
+
+
+def fetch_all(
+    sources: list[Source], client: httpx.Client, workers: int = 8
+) -> tuple[list[Item], dict[str, str]]:
+    """Fetch every enabled source concurrently. Failures are reported, never fatal."""
+    items: list[Item] = []
+    errors: dict[str, str] = {}
+
+    def run(src: Source) -> tuple[Source, list[Item] | Exception]:
+        try:
+            return src, ADAPTERS[src.kind](src, client)
+        except Exception as exc:  # noqa: BLE001 - one bad source must not sink the edition
+            return src, exc
+
+    enabled = [s for s in sources if s.enabled]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for src, result in pool.map(run, enabled):
+            if isinstance(result, Exception):
+                errors[src.id] = f"{type(result).__name__}: {result}"
+            else:
+                items.extend(result)
+    return items, errors
