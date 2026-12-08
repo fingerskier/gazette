@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -32,6 +33,14 @@ CREATE TABLE IF NOT EXISTS fetches (
     error TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS fetches_source ON fetches(source_id, at);
+CREATE TABLE IF NOT EXISTS judgments (
+    item_id TEXT NOT NULL,
+    question TEXT NOT NULL,
+    qhash TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (item_id, question)
+);
 """
 
 
@@ -138,6 +147,26 @@ class Store:
             if len(h["recent"]) < runs:
                 h["recent"].append(bool(ok))
         return out
+
+    def judgments(self, ids: list[str]) -> dict[str, dict[str, tuple[str, dict]]]:
+        """Stored classifier answers: {item_id: {question: (qhash, answer)}}."""
+        out: dict[str, dict[str, tuple[str, dict]]] = {}
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            marks = ",".join("?" * len(chunk))
+            for item_id, q, h, ans in self.db.execute(
+                f"SELECT item_id, question, qhash, answer FROM judgments WHERE item_id IN ({marks})", chunk
+            ):
+                out.setdefault(item_id, {})[q] = (h, json.loads(ans))
+        return out
+
+    def save_judgments(self, rows: list[tuple[str, str, str, dict]], at: datetime | None = None) -> None:
+        at = at or datetime.now(UTC)
+        self.db.executemany(
+            "INSERT OR REPLACE INTO judgments (item_id, question, qhash, answer, at) VALUES (?,?,?,?,?)",
+            [(i, q, h, json.dumps(a), at.isoformat()) for i, q, h, a in rows],
+        )
+        self.db.commit()
 
     def daily_counts(self, days: int, now: datetime | None = None) -> dict[str, list[int]]:
         """Items per day for the last `days` days (oldest first), keyed by source."""

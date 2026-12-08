@@ -68,7 +68,8 @@ def write_extractive(story: Story, numbers: Numbering) -> WrittenStory:
     others = [i for i in _distinct_by_publisher(story) if i is not lead]
     for item in others[:5]:
         body.append(Segment(text=f"{item.publisher}: {item.title}", cites=[numbers.cite(item)]))
-    return WrittenStory(headline=lead.title, body=body, grade=story.grade, sectors=list(story.sectors))
+    return WrittenStory(headline=lead.title, body=body, grade=story.grade, sectors=list(story.sectors),
+                        signals=story.signals)
 
 
 def validate_segment(raw: object, valid: set[int]) -> Segment | None:
@@ -107,6 +108,8 @@ Evidence: you are given numbered source items. Cite them by number in "cites".
   "unverified" (not supported by the items), "disputed" (sources conflict), or "opinion".
 - Never invent item numbers. Never invent quotes.
 - Prefer primary records (government documents) and corroboration across publishers.
+- Items marked "opinion piece" argue a position and "official statement" items speak for
+  their issuer: attribute their claims ("X argues", "the governor's office says").
 
 Reply with one JSON object and nothing else:
 {
@@ -140,7 +143,13 @@ def _evidence(sections: list[tuple[str, list[Story]]], numbers: Numbering) -> tu
             for item in _distinct_by_publisher(story)[:6]:
                 num = numbers.cite(item)
                 when = item.published.strftime("%Y-%m-%d %H:%M UTC") if item.published else "undated"
-                lines.append(f"[{num}] {item.publisher} ({item.kind}, {when}): {item.title}\n    {item.summary}")
+                kind = item.kind
+                form = (item.judgments.get("form") or {}).get("choice")
+                if form in ("opinion", "analysis", "official") and \
+                        (item.judgments["form"].get("probabilities") or {}).get(form, 0) >= 0.7:
+                    kind += {"opinion": ", opinion piece", "analysis": ", analysis",
+                             "official": ", official statement"}[form]
+                lines.append(f"[{num}] {item.publisher} ({kind}, {when}): {item.title}\n    {item.summary}")
                 if item.text:
                     lines.append("    Excerpt: " + " ".join(item.text.split()[:EXCERPT_WORDS]))
     return "\n".join(lines), index
@@ -174,7 +183,8 @@ def write_edition(
                     continue
                 body = [s for s in (validate_segment(b, valid) for b in raw.get("body") or []) if s]
                 if body and raw.get("headline"):
-                    written[id(story)] = WrittenStory(str(raw["headline"]).strip(), body, story.grade, list(story.sectors))
+                    written[id(story)] = WrittenStory(str(raw["headline"]).strip(), body, story.grade,
+                                                      list(story.sectors), story.signals)
             if reply.get("headline"):
                 headline = str(reply["headline"]).strip()
             lede = validate_segment(reply.get("lede"), valid)

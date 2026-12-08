@@ -14,7 +14,7 @@ from pathlib import Path
 
 import httpx
 
-from . import extract, paths, search, sources
+from . import extract, judge, paths, search, sources
 from .archive import save_aggregate
 from .collate import cluster, tokens
 from .config import Config
@@ -118,6 +118,7 @@ def ask(
     now: datetime | None = None,
     save: bool = True,
     followups: bool = True,
+    judge_transport: httpx.BaseTransport | None = None,
 ) -> AskResult:
     now = now or datetime.now(UTC)
     scfg = config.profile.search
@@ -162,10 +163,20 @@ def ask(
     store = Store(db)
     try:
         store.add(items, now=now)
+        plan = plan_sections(items, terms, scfg.max_stories)
+        jev = judge.from_config(config, notes, transport=judge_transport)
+        if jev:
+            usage = judge.Usage()
+            try:
+                judge.judge([i for i in items if judge.may_send(i, config)], jev, store,
+                            judge.item_questions([]), usage=usage)
+                judge.annotate(config, store, jev, [s for _, ss in plan for s in ss], client, usage)
+                notes.append(judge.usage_note(usage))
+            except judge.JudgeError as exc:
+                notes.append(f"classifier failed ({exc})")
     finally:
         store.close()
 
-    plan = plan_sections(items, terms, scfg.max_stories)
     title = next(iter(config.profile.editions.values())).title if config.profile.editions else "The Gazette"
     edition = write_edition(title, "report", plan, model=model, now=now, question=question)
     edition.notes = notes + edition.notes

@@ -35,6 +35,7 @@ class Source:
     headers: dict[str, str] = field(default_factory=dict)
     private: bool = False
     enabled: bool = True
+    classify: bool | None = None  # send items to the classifier; private sources default to no
 
     @property
     def general(self) -> bool:
@@ -47,6 +48,7 @@ class Sector:
     name: str
     keywords: list[str]
     tags: list[str] = field(default_factory=list)  # sources tagged with these always count
+    description: str = ""  # what belongs on this beat, in words; helps the classifier
 
 
 @dataclass
@@ -117,6 +119,22 @@ class Archive:
 
 
 @dataclass
+class Classify:
+    """Item judgments by a TypeSafe System One model (Jev).
+
+    Each item is judged once per question; answers are stored and reused. Items from
+    private sources are only sent when the source sets `classify: true`.
+    """
+
+    api_key: str = "env:TYPESAFE_API_KEY"  # credential reference
+    model: str = "jev-1.14.0"
+    enabled: bool = True
+    frames: bool = True  # value frames for partisan stories (reads article text)
+    workers: int = 6
+    timeout: float = 30
+
+
+@dataclass
 class Profile:
     sectors: list[Sector]
     editions: dict[str, EditionSpec]
@@ -124,6 +142,7 @@ class Profile:
     llm: LLMConfig | None
     search: SearchConfig = field(default_factory=SearchConfig)
     archive: Archive | None = None
+    classify: Classify | None = None
 
 
 @dataclass
@@ -205,7 +224,10 @@ def parse_profile(data: dict[str, Any]) -> Profile:
     if unknown:
         raise ConfigError(f"unknown search providers {sorted(unknown)} (have {SEARCH_PROVIDERS})")
     archive = _build(Archive, data["archive"], "archive") if data.get("archive") else None
-    return Profile(sectors=sectors, editions=editions, sinks=sinks, llm=llm, search=search, archive=archive)
+    classify_raw = data.get("classify")
+    classify = _build(Classify, {} if classify_raw is True else classify_raw, "classify") if classify_raw else None
+    return Profile(sectors=sectors, editions=editions, sinks=sinks, llm=llm, search=search, archive=archive,
+                   classify=classify)
 
 
 def load(home: Path) -> Config:
@@ -225,7 +247,7 @@ def source_row(s: Source) -> dict[str, Any]:
     """A source as it is written in sources.yaml: only the fields that differ from defaults."""
     row: dict[str, Any] = {"id": s.id, "kind": s.kind}
     defaults = Source(id="", kind="")
-    for key in ("name", "url", "tags", "item_kind", "params", "secret", "headers", "private", "enabled"):
+    for key in ("name", "url", "tags", "item_kind", "params", "secret", "headers", "private", "enabled", "classify"):
         value = getattr(s, key)
         if value != getattr(defaults, key):
             row[key] = value

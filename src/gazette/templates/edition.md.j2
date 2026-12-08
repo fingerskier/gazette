@@ -26,7 +26,7 @@ tags: [news, gazette]
 
 ### {{ st.headline }}
 
-*{{ st.grade }}{% if st.sectors %} · {{ st.sectors|join(', ') }}{% endif %}*
+*{{ st.grade }}{% if st.sectors %} · {{ st.sectors|join(', ') }}{% endif %}{% if st.signals %}{% set sg = st.signals %}{% if sg.topic and sg.topic not in st.sectors|map('lower') %} · {{ sg.topic }}{% endif %}{% if sg.tone_label %} · {{ sg.tone_label }} news{% endif %}{% for f in sg.forms %} · {{ f }}{% endfor %}{% if sg.is_partisan %} · partisan issue{% for f in sg.frames %} · {{ f }} framing{% endfor %}{% endif %}{% endif %}*
 
 {% for s in st.body %}{{ seg(s) }}
 

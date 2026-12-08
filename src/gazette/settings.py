@@ -21,7 +21,8 @@ from . import config as cfg
 SECRET_REF = re.compile(r"^env:[A-Za-z_][A-Za-z0-9_]*$")
 SOURCE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 LLM_CONNECTION_FIELDS = ("backend", "provider", "model", "base_url", "api_key")
-EDITABLE_SOURCE_FIELDS = ("name", "url", "tags", "item_kind", "secret", "private", "enabled", "params", "headers")
+EDITABLE_SOURCE_FIELDS = ("name", "url", "tags", "item_kind", "secret", "private", "enabled", "params", "headers",
+                          "classify")
 
 
 def _yaml() -> YAML:
@@ -141,6 +142,12 @@ class Editor:
             m["name"] = name
             m["tags"] = _flow(list(dict.fromkeys(s.get("tags") or [])))
             m["keywords"] = _flow(list(dict.fromkeys(k.strip() for k in s.get("keywords") or [] if k.strip())))
+            if "description" in s:
+                desc = str(s.get("description") or "").strip()
+                if desc:
+                    m["description"] = desc
+                else:
+                    m.pop("description", None)
             seq.append(m)
         self.profile_doc["sectors"] = seq
 

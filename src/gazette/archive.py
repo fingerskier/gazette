@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import Archive
+from .judge import describe
 from .models import Item, Story
 from .render import slug
 
@@ -72,6 +73,7 @@ def render_aggregate(
 
 
 def _item_lines(item: Item, heading: str) -> list[str]:
+    judged = describe(item)
     return [
         "",
         f"{heading} {item.title}",
@@ -79,6 +81,7 @@ def _item_lines(item: Item, heading: str) -> list[str]:
         f"- Publisher: {item.publisher}",
         f"- Published: {_when(item)}",
         f"- Kind: {item.kind}" + (" (private source)" if item.private else ""),
+        *([f"- Judged (TypeSafe Jev): {judged}"] if judged else []),
         f"- URL: <{item.url}>",
         "",
         (item.text or item.summary or "(no text available)").strip(),

@@ -34,6 +34,36 @@ provider you are already signed in to in [Hermes Agent](https://github.com/NousR
 (`anthropic`, `openai-codex`, `xai-oauth`, ...). Hermes supplies the credential; gazette never
 sees it.
 
+## Classification
+
+With a `classify:` block in `profile.yaml` and a [TypeSafe](https://typesafe.ai) key in the
+environment (`TYPESAFE_API_KEY` by default), each item is judged by Jev, a model that
+answers typed questions with calibrated probabilities:
+
+| Judgment | Question type | Read from | Used for |
+| --- | --- | --- | --- |
+| Topic | choice of 10 | headline + summary | topic chip, at-a-glance mix |
+| Good or bad news | 5-level score | headline + summary | good/bad gauge |
+| Kind of writing | choice: report, analysis, opinion, official, feature | headline + summary | badges; the writer attributes opinion and official claims |
+| Partisan issue | yes/no | headline + summary | partisan marker |
+| On each beat | yes/no per sector | headline + summary | which sector page a story goes to |
+| Value frames | yes/no each: humanitarian, libertarian, institutionalist | article text | shown on partisan stories |
+
+Answers below a confidence threshold are not shown. Frames are separate yes/no questions
+because coverage can use several frames or none; they describe the values the coverage
+appeals to, not the outlet's politics. Each item is judged once per question (answers are
+stored, and a question is re-asked only when its wording changes); a typical brief costs
+about two cents the first time and fractions of a cent after. Items from private sources
+are never sent unless the source sets `classify: true`. Without a key, beats fall back to
+keyword matching. Ask-mode archives record each item's confident judgments.
+
+Before shipping the frames we checked them: known-frame paragraphs were classified 12/12,
+answers did not change when option order was reversed, and on real partisan articles the
+yes/no answers matched a reviewer's read of the six checked by hand (a small sample, not an
+accuracy measurement). Libertarian framing was recognised in the test paragraphs but never
+came up in the real feed. A forced "which frame dominates" pick did not hold up: it
+always names a frame, even for horse-race stories with none, so gazette does not use it.
+
 ## The settings desk
 
 `gazette serve` opens a small local page over the same config files:
@@ -105,6 +135,7 @@ src/gazette/
   collate.py    story clustering, Top Stories and sector ranking
   write.py      extractive or LLM writer; citation validation and qualifiers
   llm.py        writer models: OpenAI-compatible client, Hermes bridge
+  judge.py      item judgments (TypeSafe Jev): topic, tone, form, partisanship, frames, beats
   render.py     HTML and Markdown (with frontmatter) renderers and sinks
   pipeline.py   fetch → store → collate → write → render → deliver
   settings.py   comment-preserving, validated edits to the config files

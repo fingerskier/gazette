@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx
 
-from . import paths, sources
+from . import judge, paths, sources
 from .collate import collate
 from .config import Config
 from .llm import ChatModel, from_config
@@ -55,6 +55,7 @@ def brief(
     client: httpx.Client | None = None,
     now: datetime | None = None,
     skip_fetch: bool = False,
+    judge_transport: httpx.BaseTransport | None = None,
 ) -> tuple[Edition, list[Path], FetchReport | None]:
     now = now or datetime.now(UTC)
     editions = config.profile.editions
@@ -64,18 +65,35 @@ def brief(
     spec = editions[name]
 
     report = None if skip_fetch else fetch(config, client, now=now)
+    notes: list[str] = []
     store = Store(paths.state_dir(config.home) / "gazette.db")
     try:
         items = store.recent(spec.window_hours, now=now)
+        # Only consider items from currently configured sources.
+        configured = {s.id for s in config.sources if s.enabled}
+        items = [i for i in items if i.source_id in configured]
+
+        jev = judge.from_config(config, notes, transport=judge_transport)
+        usage = judge.Usage()
+        if jev:
+            try:
+                judge.judge([i for i in items if judge.may_send(i, config)], jev, store,
+                            judge.item_questions(config.profile.sectors), usage=usage)
+            except judge.JudgeError as exc:
+                notes.append(f"classifier failed ({exc}); sectors matched by keywords")
+                jev = None
+
+        top, sectors = collate(items, config, spec)
+        if jev:
+            try:
+                judge.annotate(config, store, jev, top + [s for ss in sectors.values() for s in ss],
+                               client or sources.make_client(), usage)
+            except judge.JudgeError as exc:
+                notes.append(f"classifier failed during the frame pass ({exc})")
+            notes.append(judge.usage_note(usage))
     finally:
         store.close()
 
-    # Only consider items from currently configured sources.
-    configured = {s.id for s in config.sources if s.enabled}
-    items = [i for i in items if i.source_id in configured]
-
-    top, sectors = collate(items, config, spec)
-    notes: list[str] = []
     if use_llm and model is None:
         model = from_config(config.profile.llm, notes)
     plan = [(TOP_SECTION, top)] + list(sectors.items())

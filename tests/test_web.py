@@ -140,3 +140,19 @@ def test_page_and_reading_editions(client, home, tmp_path):
     assert s["recent"][0]["edition"] == "morning" and s["recent"][0]["title"] == "Big & news"
     assert client.get("/read/2026-12-07-0700-morning-big-news.html").text.endswith("<h1>edition</h1>")
     assert client.get("/read/..%2Fsources.yaml").status_code == 404
+
+
+def test_beat_description_and_private_classify_opt_in(client, home):
+    client.put("/api/sectors", headers=W, json={"sectors": [
+        {"name": "Technology", "keywords": ["AI"], "tags": ["tech"], "description": "computing and the tech industry"},
+        {"name": "Health", "keywords": ["FDA"], "tags": []}]})
+    state = client.get("/api/state").json()
+    assert state["sectors"][0]["description"] == "computing and the tech industry"
+    assert "description" not in (home / "profile.yaml").read_text().split("Health", 1)[1].split("\n", 1)[0]
+
+    client.post("/api/sources", headers=W, json={"id": "letter", "url": "https://x.test/feed?t={secret}",
+                                                 "secret": "env:LETTER_TOKEN"})
+    client.patch("/api/sources/letter", headers=W, json={"classify": True})
+    assert cfg.load(home).source("letter").classify is True
+    client.patch("/api/sources/letter", headers=W, json={"classify": None})
+    assert cfg.load(home).source("letter").classify is None

@@ -9,7 +9,8 @@ from pathlib import Path
 from jinja2 import Environment, PackageLoader, select_autoescape
 
 from .config import Sink
-from .models import Edition
+from .judge import TONE_LABELS
+from .models import Edition, WrittenStory
 
 _env = Environment(
     loader=PackageLoader("gazette", "templates"),
@@ -32,6 +33,37 @@ class _View:
     @property
     def created_local(self) -> str:
         return self.e.created.astimezone().strftime("%A, %B %d, %Y · %I:%M %p %Z")
+
+    @property
+    def stories(self) -> list[WrittenStory]:
+        lead = [self.e.lead] if self.e.lead else []
+        return lead + [st for sec in self.e.sections for st in sec.stories]
+
+    @property
+    def glance(self) -> dict | None:
+        """Edition-wide tallies of the classifier's signals, for the at-a-glance strip."""
+        sigs = [st.signals for st in self.stories if st.signals is not None]
+        if not sigs:
+            return None
+        topics: dict[str, int] = {}
+        for sg in sigs:
+            topics[sg.topic or "unclear"] = topics.get(sg.topic or "unclear", 0) + 1
+        tones = [0] * 5
+        for sg in sigs:
+            if sg.tone is not None:
+                tones[min(4, max(0, round(sg.tone)))] += 1
+        frames: dict[str, int] = {}
+        for sg in sigs:
+            for f in sg.frames:
+                frames[f] = frames.get(f, 0) + 1
+        return {
+            "n": len(sigs),
+            "topics": sorted(topics.items(), key=lambda kv: (kv[0] == "unclear", -kv[1])),
+            "tones": list(zip(TONE_LABELS, tones)),
+            "toned": sum(tones),
+            "partisan": sum(1 for sg in sigs if sg.is_partisan),
+            "frames": sorted(frames.items(), key=lambda kv: -kv[1]),
+        }
 
 
 def render(edition: Edition, fmt: str) -> str:

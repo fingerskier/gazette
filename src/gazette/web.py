@@ -92,6 +92,7 @@ def state(home: Path, now: datetime | None = None) -> dict:
         health = store.health()
         volume = store.daily_counts(SPARK_DAYS, now)
         recent = store.recent(SPARK_DAYS * 24, now)
+        judged = store.judgments([i.id for i in recent])
     finally:
         store.close()
 
@@ -105,6 +106,9 @@ def state(home: Path, now: datetime | None = None) -> dict:
         for item in recent:
             when = item.published or now
             tagged = bool(tags_by_source.get(item.source_id, set()) & set(sector.tags))
+            beat = judged.get(item.id, {}).get("beat:" + sector.name)
+            if beat is not None:  # the classifier decides placement when it has judged the item
+                tagged = False
             matched = False
             if when >= week:
                 for kw in sector.keywords:
@@ -113,19 +117,21 @@ def state(home: Path, now: datetime | None = None) -> dict:
                         matched = True
             else:
                 matched = bool(_keyword_hits(sector, item))
+            if beat is not None:
+                matched = float(beat[1].get("noul", 0)) >= 0.5
             if matched or tagged:
                 idx = (when.astimezone(UTC).date() - start).days
                 if 0 <= idx < SPARK_DAYS:
                     daily[idx] += 1
         sectors.append({"name": sector.name, "tags": sector.tags, "keywords": sector.keywords,
-                        "keyword_hits": keyword_hits, "daily": daily})
+                        "description": sector.description, "keyword_hits": keyword_hits, "daily": daily})
 
     def source_view(s: cfg.Source) -> dict:
         return {
             "id": s.id, "kind": s.kind, "name": s.name or s.id, "url": s.url,
             "domain": urlsplit(s.url).netloc.removeprefix("www.") if s.url else s.kind.replace("_", " "),
             "tags": s.tags, "item_kind": s.item_kind, "secret": s.secret, "private": s.private,
-            "enabled": s.enabled, "params": s.params,
+            "enabled": s.enabled, "params": s.params, "classify": s.classify,
             "health": health.get(s.id), "daily": volume.get(s.id, [0] * SPARK_DAYS),
         }
 

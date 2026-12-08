@@ -65,6 +65,7 @@ input:focus, select:focus { outline:2px solid var(--ink); outline-offset:-1px; }
 .beat .head { display:flex; align-items:baseline; gap:8px; }
 .beat .head .nm { font:800 22px/1.1 Georgia,serif; color:var(--c); flex:1; }
 .beat .head button { padding:3px 6px; }
+.beat input.desc { width:100%; margin-top:6px; border:0; border-bottom:1px dashed var(--hair); background:transparent; font-style:italic; font-size:13.5px; padding:3px 0; }
 .chart { margin:6px 0 8px; }
 .chips { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
 .chip { display:inline-flex; align-items:center; gap:4px; border:1px solid var(--c); color:var(--c); background:#fff; border-radius:12px;
@@ -142,7 +143,7 @@ dialog .hint { font:12px var(--sans); color:var(--muted); margin:-2px 0 10px 118
   </div>
   <div class="wire" id="wire"></div>
 
-  <h2 class="section">Your beats <small>sectors after Top Stories · chip numbers are stories matched this week; faded chips caught nothing</small>
+  <h2 class="section">Your beats <small>sectors after Top Stories · the chart counts stories placed on the beat; chip numbers are keyword matches this week, faded chips caught nothing</small>
     <button class="small ghost" id="newBeat">+ New beat</button></h2>
   <div class="beats" id="beats"></div>
 
@@ -343,6 +344,8 @@ function editSource(src) {
   const name = el("input", {value: src.name});
   const kind = kindSelect(src.item_kind);
   const secret = el("input", {value: src.secret || "", placeholder: "env:MY_TOKEN"});
+  const share = el("input", {type: "checkbox", checked: src.private ? src.classify === true : src.classify !== false,
+                             style: {justifySelf: "start"}});
   const h = src.health;
   dlg.replaceChildren(
     el("h3", {}, src.name), el("div", {class: "dom"}, src.url || src.kind),
@@ -350,6 +353,8 @@ function editSource(src) {
     ...field("Tags", tagPicker(tags, t => tags = t), "general puts it in the running for Top Stories; sector tags feed that beat"),
     ...field("Kind", kind, "primary = official record · community = forums and aggregators · news = reporting"),
     ...field("Secret", secret, "for private feeds: a reference like env:NAME, used where the URL says {secret}"),
+    ...field("Classify", share, src.private ? "off by default for private sources: tick to send this source's items to the classifier"
+                                            : "send headlines and summaries to the classifier (TypeSafe Jev)"),
     h ? el("div", {class: "hint", style: {marginLeft: 0}}, `Last fetch ${ago(h.at)}: ${h.ok ? `${h.items} items, ${h.new} new` : h.error}`) : null,
     el("div", {class: "bar"},
       el("button", {class: "danger small", onclick: async () => {
@@ -358,7 +363,8 @@ function editSource(src) {
       el("span", {}, el("button", {class: "ghost small", onclick: () => dlg.close()}, "Cancel"), " ",
         el("button", {class: "small", onclick: async e => {
           const r = await act(e.target, () => api("PATCH", `/api/sources/${src.id}`,
-            {name: name.value.trim() || null, tags, item_kind: kind.value, secret: secret.value.trim() || null}), "Saved");
+            {name: name.value.trim() || null, tags, item_kind: kind.value, secret: secret.value.trim() || null,
+             classify: share.checked === !src.private ? null : share.checked}), "Saved");
           if (r) dlg.close(); }}, "Save"))));
   dlg.showModal();
 }
@@ -390,7 +396,7 @@ async function addSource() {
 }
 
 // --- beats ----------------------------------------------------------------------------
-function plainSectors() { return S.sectors.map(s => ({name: s.name, tags: [...s.tags], keywords: [...s.keywords]})); }
+function plainSectors() { return S.sectors.map(s => ({name: s.name, tags: [...s.tags], keywords: [...s.keywords], description: s.description || ""})); }
 function saveSectors(list, msg) { return act(null, () => api("PUT", "/api/sectors", {sectors: list}), msg); }
 function renderBeats() {
   const box = document.getElementById("beats"); box.replaceChildren();
@@ -423,6 +429,9 @@ function renderBeats() {
         el("button", {class: "ghost small", title: "delete beat", onclick: () => {
           if (!confirm(`Delete the ${s.name} beat? Its sources keep their tags.`)) return;
           saveSectors(plainSectors().filter((_, j) => j !== i), `Deleted ${s.name}`); }}, "×")),
+      el("input", {class: "desc", value: s.description || "", placeholder: `What belongs on this beat, in words (e.g. "the Houston metro area")`,
+        title: "The classifier reads this to decide whether a story is on the beat",
+        onchange: e => { const list = plainSectors(); list[i].description = e.target.value.trim(); saveSectors(list, "Description saved"); }}),
       el("div", {class: "chart"}, area(s.daily, c)),
       chips,
       el("div", {class: "label", style: {margin: "10px 0 5px"}}, "Sources tagged"),

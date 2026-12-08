@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 from datetime import datetime
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+if TYPE_CHECKING:
+    from .judge import Signals
 
 TRACKING_PREFIXES = ("utm_", "fbclid", "gclid", "mc_", "cmpid", "ocid", "at_")
 
@@ -38,6 +42,7 @@ class Item:
     private: bool = False
     id: str = ""
     text: str = ""  # extracted article text, when fetched
+    judgments: dict = field(default_factory=dict, repr=False, compare=False)  # classifier answers by question
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -50,6 +55,7 @@ class Story:
 
     items: list[Item]
     sectors: list[str] = field(default_factory=list)
+    signals: Signals | None = None  # set when the classifier ran
 
     @property
     def publishers(self) -> set[str]:
@@ -89,6 +95,7 @@ class WrittenStory:
     body: list[Segment]
     grade: str
     sectors: list[str] = field(default_factory=list)
+    signals: Signals | None = None
 
 
 @dataclass

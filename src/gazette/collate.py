@@ -102,15 +102,27 @@ def _keyword_hits(sector: Sector, item: Item) -> int:
 
 
 def tag_sectors(stories: list[Story], config: Config) -> None:
+    """A story joins a beat when the classifier says it is about the beat; stories it did not
+    judge (no classifier, private items) fall back to keyword and source-tag matching."""
+    from .judge import beat_score
+
     tags_by_source = {s.id: set(s.tags) for s in config.sources}
     for story in stories:
         for sector in config.profile.sectors:
+            judged = beat_score(story, sector)
+            if judged is not None:
+                if judged >= BEAT_THRESHOLD:
+                    story.sectors.append(sector.name)
+                continue
             hit = any(_keyword_hits(sector, i) for i in story.items)
             # A local or trade outlet carrying wire copy shouldn't pull a national story into
             # its sector: tags count only when most of the coverage comes from that sector.
             tagged = sum(bool(tags_by_source.get(i.source_id, set()) & set(sector.tags)) for i in story.items)
             if hit or tagged * 2 > len(story.items):
                 story.sectors.append(sector.name)
+
+
+BEAT_THRESHOLD = 0.5  # mean probability, across a story's judged items, that it is about the beat
 
 
 def _recency(story: Story) -> float:
@@ -131,11 +143,16 @@ def front_page(stories: list[Story], config: Config, spec: EditionSpec) -> list[
 def sector_pages(
     stories: list[Story], config: Config, spec: EditionSpec, exclude: list[Story]
 ) -> dict[str, list[Story]]:
+    from .judge import beat_score
+
     used = {id(s) for s in exclude}
     pages: dict[str, list[Story]] = {}
     for sector in config.profile.sectors:
         matches = [s for s in stories if sector.name in s.sectors and id(s) not in used]
         def rank(s: Story, sector: Sector = sector) -> tuple:
+            judged = beat_score(s, sector)
+            if judged is not None:  # clearly on the beat first, then breadth of coverage
+                return (judged >= 0.8, len(s.publishers), judged, _recency(s))
             hits = sum(_keyword_hits(sector, i) for i in s.items)
             return (hits > 0, len(s.publishers), hits, _recency(s))
 

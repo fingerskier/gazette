@@ -4,6 +4,7 @@ sectors:
   - name: Technology
     keywords: [AI, "artificial intelligence", semiconductor, software, cybersecurity, OpenAI, Nvidia]
     tags: [tech]
+    description: technology, computing, software, AI or the tech industry   # read by the classifier
   - name: Health
     keywords: [FDA, "clinical trial", vaccine, Medicare, "medical device"]
     tags: [health]
@@ -59,3 +60,11 @@ search:
 #   backend: hermes
 #   provider: anthropic
 #   model: claude-haiku-5-5
+
+# Item judgments by TypeSafe Jev (https://typesafe.ai): topic, good/bad news, kind of
+# writing, partisanship, value frames, and which beat a story belongs on. Costs cents per
+# day; private sources are never sent unless a source sets `classify: true`.
+# classify:
+#   api_key: env:TYPESAFE_API_KEY
+#   model: jev-1.14.0
+#   frames: true          # humanitarian / libertarian / institutionalist, on partisan stories
