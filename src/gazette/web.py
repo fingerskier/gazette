@@ -25,7 +25,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from . import config as cfg
+from . import config as cfg, history
 from . import paths, pipeline, sources
 from .llm import LLMError, from_config
 from .settings import Editor
@@ -154,6 +154,7 @@ def state(home: Path, now: datetime | None = None) -> dict:
         "recent": recent_editions(config),
         "item_kinds": list(cfg.ITEM_KINDS),
         "source_kinds": list(cfg.SOURCE_KINDS),
+        "history": history.changes(home, 5),
     }
 
 

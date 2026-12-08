@@ -131,7 +131,7 @@ dialog .hint { font:12px var(--sans); color:var(--muted); margin:-2px 0 10px 118
   <header class="mast">
     <div>
       <h1>The Gazette</h1>
-      <div class="sub">Editor's desk · <span id="home"></span></div>
+      <div class="sub">Editor's desk · <span id="home"></span><span id="saved"></span></div>
     </div>
     <div class="actions">
       <span class="label" id="status"></span>
@@ -531,6 +531,12 @@ function showLlmFields() {
 function setState(s) {
   S = s;
   document.getElementById("home").textContent = s.home;
+  const last = (s.history || [])[0];
+  const ago = last ? Math.max(0, Math.round((Date.now() - Date.parse(last.when)) / 60000)) : 0;
+  document.getElementById("saved").textContent = last
+    ? ` · last change ${ago < 1 ? "just now" : ago < 90 ? ago + " min ago" : Math.round(ago / 60) + " h ago"}: ${last.subject}`
+    : "";
+  document.getElementById("saved").title = (s.history || []).map(h => `${h.when.slice(0, 16).replace("T", " ")}  ${h.subject}`).join("\n");
   renderPress(); renderWire(); renderBeats(); renderEditions(); renderOffice();
 }
 

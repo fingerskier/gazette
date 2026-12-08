@@ -16,7 +16,7 @@ import yaml
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
-from . import config as cfg
+from . import history, config as cfg
 
 SECRET_REF = re.compile(r"^env:[A-Za-z_][A-Za-z0-9_]*$")
 SOURCE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
@@ -222,11 +222,16 @@ class Editor:
         texts = {"sources.yaml": self._dump(self.sources_doc), "profile.yaml": self._dump(self.profile_doc)}
         sources = cfg.parse_sources(yaml.safe_load(texts["sources.yaml"]) or {})
         profile = cfg.parse_profile(yaml.safe_load(texts["profile.yaml"]) or {})
+        before: dict[str, Any] = {}
         for name, text in texts.items():
             path = self.home / name
-            if path.exists() and yaml.safe_load(path.read_text(encoding="utf-8")) == yaml.safe_load(text):
+            before[name] = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else None
+            if before[name] == yaml.safe_load(text):
                 continue  # same data: leave the file (and its hand formatting) alone
             tmp = path.with_suffix(".yaml.tmp")
             tmp.write_text(text, encoding="utf-8")
             tmp.replace(path)
+        summary = history.describe(before["sources.yaml"], yaml.safe_load(texts["sources.yaml"]),
+                                   before["profile.yaml"], yaml.safe_load(texts["profile.yaml"]))
+        history.record(self.home, summary)
         return cfg.Config(home=self.home, sources=sources, profile=profile)
