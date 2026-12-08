@@ -15,13 +15,16 @@ from typing import Any
 import yaml
 
 FEED_KINDS = ("rss", "federal_register")  # polled for every edition
-SEARCH_KINDS = ("wordpress", "socrata", "openalex", "doaj", "arxiv")  # queried live by ask mode, never polled
+SEARCH_KINDS = ("wordpress", "socrata", "openalex", "doaj", "arxiv", "govinfo", "regulations", "openstates",
+                "legiscan", "fred", "courtlistener", "guardian")  # queried live by ask mode, never polled
 SOURCE_KINDS = FEED_KINDS + SEARCH_KINDS
 ITEM_KINDS = ("news", "primary", "community", "reference", "research", "data")
 # What briefs print. Research, data and reference items support ask-mode reports instead.
 NEWS_KINDS = ("news", "primary", "community")
 SEARCH_ITEM_KINDS = {"wordpress": "research", "socrata": "data", "openalex": "research", "doaj": "research",
-                     "arxiv": "research"}
+                     "arxiv": "research", "govinfo": "primary", "regulations": "primary", "openstates": "primary",
+                     "legiscan": "primary", "fred": "data", "courtlistener": "primary", "guardian": "news"}
+KEYED_SEARCH_KINDS = ("govinfo", "regulations", "openstates", "legiscan", "fred", "courtlistener", "guardian")
 STYLES = ("synopsis", "full")  # one-page TLDR with links, or the full newspaper
 # Outlet lean on the US left-right axis, as media-bias raters describe outlets. Optional and
 # approximate; describes the outlet, never a single article.
@@ -192,10 +195,12 @@ def parse_source(raw: dict[str, Any]) -> Source:
         raise ConfigError(f"source {src.id}: lean must be one of {LEANS} or empty")
     if src.kind in ("rss", "wordpress", "socrata") and not src.url:
         raise ConfigError(f"source {src.id}: {src.kind} needs a url")
+    if src.kind in KEYED_SEARCH_KINDS and not src.secret:
+        raise ConfigError(f"source {src.id}: {src.kind} needs an API key (secret: env:NAME)")
     if src.kind in SEARCH_KINDS and "item_kind" not in raw:
         src.item_kind = SEARCH_ITEM_KINDS[src.kind]  # a news site's search can still say item_kind: news
-    if src.secret and not src.private:
-        src.private = True  # anything needing a credential is private by definition
+    if src.secret and "private" not in raw:
+        src.private = True  # needing a credential means private unless declared public (e.g. a public-records API)
     return src
 
 
@@ -250,6 +255,8 @@ def parse_profile(data: dict[str, Any]) -> Profile:
 
 
 def load(home: Path) -> Config:
+    from . import credentials
+    credentials.load_file(home)
     return Config(home=home, sources=load_sources(home), profile=load_profile(home))
 
 

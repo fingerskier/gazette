@@ -1,7 +1,7 @@
 """Search providers for ask mode. Each turns a query into Items.
 
-All providers here are free and keyless. Keyed providers (Brave, Tavily, SearXNG,
-...) can be added the same way and referenced from profile.yaml.
+The built-in providers are keyless. Searchable source kinds (SEARCHERS) may need a key,
+named by the source's `secret: env:NAME` and never written in config.
 """
 
 from __future__ import annotations
@@ -279,6 +279,191 @@ def search_arxiv(src: Source, query: str, client: httpx.Client, limit: int) -> l
             break
     return [i for i in items if i.url]
 
+def titled(items: list[Item], query: str, ignore: tuple[str, ...] = ()) -> list[Item]:
+    """Items whose title names at least one of the query's content words (by stem).
+
+    Full-text APIs (regulations.gov, legislature and newspaper searches) match a word anywhere
+    in a long document, so most of their hits are off topic; a title mention is a cheap test.
+    """
+    skip = {w.lower() for w in ignore}
+    stems = [w[:max(4, len(w) - 2)] for w in re.findall(r"[\w'-]+", query.lower())
+             if len(w) > 2 and w not in _STOP and w not in skip]
+    if not stems:
+        return items
+    scored = [(sum(st in i.title.lower() for st in stems), n, i) for n, i in enumerate(items)]
+    need = 2 if len(stems) >= 3 and any(sc >= 2 for sc, _, _ in scored) else 1
+    return [i for sc, _, i in sorted(scored, key=lambda t: (-t[0], t[1])) if sc >= need]
+
+
+def _key(src: Source) -> str:
+    key = credentials.resolve(src.secret)
+    if not key:
+        raise credentials.SecretError(f"source {src.id} needs a key: set secret: env:NAME")
+    return key
+
+
+def _since(src: Source, years: int) -> int:
+    return datetime.now(UTC).year - int(src.params.get("years", years))
+
+
+GOVINFO_COLLECTIONS = {
+    "CREC": "Congressional Record", "BILLS": "Congressional bills", "CRPT": "Congressional reports",
+    "CHRG": "Congressional hearings", "PLAW": "Public laws", "FR": "Federal Register", "CFR": "Code of Federal Regulations",
+    "USCOURTS": "U.S. court opinions", "GAOREPORTS": "GAO reports", "CDOC": "Congressional documents",
+    "CPRT": "Committee prints", "BUDGET": "U.S. budget", "ERP": "Economic Report of the President",
+}
+
+
+def search_govinfo(src: Source, query: str, client: httpx.Client, limit: int) -> list[Item]:
+    """GovInfo (GPO): bills, Congressional Record, reports, hearings, laws. api.data.gov key."""
+    q = f"{query} publishdate:range({_since(src, 6)}-01-01,)"
+    if src.params.get("collections"):
+        q += " collection:(" + " OR ".join(src.params["collections"]) + ")"
+    resp = _request(src, client, "https://api.govinfo.gov/search", method="POST", params={"api_key": _key(src)},
+                    json={"query": q, "pageSize": min(limit, 10), "offsetMark": "*",
+                          "sorts": [{"field": "score", "sortOrder": "DESC"}]})
+    items = []
+    for r in resp.json().get("results", []):
+        pkg, granule = r.get("packageId"), r.get("granuleId")
+        if not pkg or not r.get("title"):
+            continue
+        url = f"https://www.govinfo.gov/app/details/{pkg}" + (f"/{granule}" if granule else "")
+        collection = GOVINFO_COLLECTIONS.get(r.get("collectionCode", ""), r.get("collectionCode", "GovInfo"))
+        items.append(Item(
+            source_id=src.id, url=url, title=clean_text(r["title"], 300),
+            summary=f"{collection}, {r.get('dateIssued', '')}. {clean_text(r.get('governmentAuthor', [''])[0] if isinstance(r.get('governmentAuthor'), list) else '', 120)}".strip(),
+            publisher=f"GovInfo: {collection}", published=_iso(r.get("dateIssued")), kind=src.item_kind,
+        ))
+    return items
+
+
+def search_regulations(src: Source, query: str, client: httpx.Client, limit: int) -> list[Item]:
+    """Rulemaking documents on regulations.gov (proposed and final rules, notices). api.data.gov key."""
+    resp = _request(src, client, "https://api.regulations.gov/v4/documents", params={
+        "api_key": _key(src), "filter[searchTerm]": " ".join(keywords(query, 4)) or query, "page[size]": "25",
+        "filter[documentType]": src.params.get("document_types", "Proposed Rule,Rule,Notice"),
+        "filter[postedDate][ge]": f"{_since(src, 3)}-01-01", "sort": "-postedDate"})
+    items = []
+    for d in resp.json().get("data", []):
+        a = d.get("attributes") or {}
+        if not a.get("title"):
+            continue
+        open_ = " Open for comment." if a.get("openForComment") else ""
+        items.append(Item(
+            source_id=src.id, url=f"https://www.regulations.gov/document/{d['id']}", title=clean_text(a["title"], 300),
+            summary=f"{a.get('documentType', 'Document')} from {a.get('agencyId', 'a federal agency')}, docket "
+                    f"{a.get('docketId', '?')}.{open_}",
+            publisher=f"Regulations.gov ({a.get('agencyId', '')})", published=_iso(a.get("postedDate")),
+            kind=src.item_kind,
+        ))
+    return titled(items, query)[:limit]
+
+
+def search_openstates(src: Source, query: str, client: httpx.Client, limit: int) -> list[Item]:
+    """State legislation from Open States (Plural Policy); params.jurisdiction defaults to tx."""
+    jurisdiction = src.params.get("jurisdiction", "tx")
+    resp = _request(src, client, "https://v3.openstates.org/bills", headers={"X-API-KEY": _key(src)}, params={
+        "jurisdiction": jurisdiction, "q": " ".join(keywords(query, 4)) or query, "per_page": "20",
+        "sort": "latest_action_desc", "include": "abstracts"})
+    items = []
+    for b in resp.json().get("results", []):
+        if not b.get("openstates_url"):
+            continue
+        abstract = " ".join(a.get("abstract", "") for a in (b.get("abstracts") or [])[:1])
+        items.append(Item(
+            source_id=src.id, url=b["openstates_url"], title=f"{b.get('identifier', '')}: {clean_text(b.get('title'), 260)}",
+            summary=clean_text(f"{abstract} Session {b.get('session', '?')}. Latest action "
+                               f"{b.get('latest_action_date', '?')}: {b.get('latest_action_description', '?')}.", 700),
+            publisher=f"{(b.get('jurisdiction') or {}).get('name', jurisdiction.upper())} Legislature (Open States)",
+            published=_iso(b.get("latest_action_date")), kind=src.item_kind,
+        ))
+    place = tuple(items[0].publisher.split(" Legislature")[0].split()) if items else ()
+    return titled(items, query, ignore=place + ("legislature", "bill", "bills", "law"))[:limit]
+
+
+def search_legiscan(src: Source, query: str, client: httpx.Client, limit: int) -> list[Item]:
+    """Bills from LegiScan full-text search; params.state defaults to US (Congress)."""
+    state = src.params.get("state", "US")
+    resp = _request(src, client, "https://api.legiscan.com/", params={
+        "key": _key(src), "op": "getSearch", "state": state, "query": query})
+    data = resp.json()
+    if data.get("status") != "OK":
+        raise ValueError(f"LegiScan: {(data.get('alert') or {}).get('message', data.get('status'))}")
+    hits = [v for k, v in (data.get("searchresult") or {}).items() if k != "summary"]
+    hits.sort(key=lambda h: (h.get("relevance", 0), h.get("last_action_date", "")), reverse=True)
+    where = "Congress" if state == "US" else f"{state} Legislature"
+    items = [Item(
+        source_id=src.id, url=h["url"], title=f"{h.get('bill_number', '')}: {clean_text(h.get('title'), 260)}",
+        summary=f"{where}. Latest action {h.get('last_action_date', '?')}: {h.get('last_action', '?')}.",
+        publisher=f"LegiScan ({where})", published=_iso(h.get("last_action_date")), kind=src.item_kind,
+    ) for h in hits[:50] if h.get("url")]
+    return titled(items, query, ignore=("congress", "federal", "bill", "bills", "law", "act"))[:limit]
+
+
+def search_fred(src: Source, query: str, client: httpx.Client, limit: int) -> list[Item]:
+    """Economic data series from FRED, each with its latest value (for the top few)."""
+    key = _key(src)
+    resp = _request(src, client, "https://api.stlouisfed.org/fred/series/search", params={
+        "api_key": key, "search_text": query, "file_type": "json", "limit": str(min(limit, 8)),
+        "order_by": "search_rank"})
+    items = []
+    for n, s in enumerate(resp.json().get("seriess", [])):
+        if s.get("observation_end", "") < f"{_since(src, 2)}":
+            continue  # discontinued series
+        latest = ""
+        if n < int(src.params.get("values", 3)):
+            obs = _request(src, client, "https://api.stlouisfed.org/fred/series/observations", params={
+                "api_key": key, "series_id": s["id"], "file_type": "json", "sort_order": "desc", "limit": "1"})
+            o = (obs.json().get("observations") or [{}])[0]
+            if o.get("value") not in (None, "."):
+                latest = f"Latest: {o['value']} ({s.get('units_short') or s.get('units', '')}) for {o.get('date')}. "
+        items.append(Item(
+            source_id=src.id, url=f"https://fred.stlouisfed.org/series/{s['id']}", title=clean_text(s.get("title"), 300),
+            summary=f"{latest}{s.get('frequency', '')}, {s.get('seasonal_adjustment_short', '')}, "
+                    f"{s.get('observation_start', '')} to {s.get('observation_end', '')}.",
+            publisher="FRED (St. Louis Fed)", published=_iso(s.get("last_updated", "").replace(" ", "T")[:19] or None),
+            kind=src.item_kind,
+        ))
+    return items
+
+
+def search_courtlistener(src: Source, query: str, client: httpx.Client, limit: int) -> list[Item]:
+    """Court opinions from CourtListener (Free Law Project), newest ten years by default."""
+    resp = _request(src, client, "https://www.courtlistener.com/api/rest/v4/search/",
+                    headers={"Authorization": f"Token {_key(src)}"},
+                    params={"q": query, "type": "o", "order_by": "score desc",
+                            "filed_after": f"{_since(src, 10)}-01-01"})
+    items = []
+    for r in resp.json().get("results", [])[:limit]:
+        if not r.get("absolute_url"):
+            continue
+        snippet = " ".join(clean_text(o.get("snippet"), 400) for o in (r.get("opinions") or [])[:1] if o.get("snippet"))
+        items.append(Item(
+            source_id=src.id, url="https://www.courtlistener.com" + r["absolute_url"],
+            title=clean_text(r.get("caseName"), 300),
+            summary=clean_text(f"{r.get('court', 'Court')}, filed {r.get('dateFiled', '?')}. {snippet}", 700),
+            publisher=r.get("court") or "CourtListener", published=_iso(r.get("dateFiled")), kind=src.item_kind,
+        ))
+    return items
+
+
+def search_guardian(src: Source, query: str, client: httpx.Client, limit: int) -> list[Item]:
+    """Guardian Open Platform article search: every keyword, newest relevant first."""
+    words = keywords(query, 4) or [query]
+    resp = _request(src, client, "https://content.guardianapis.com/search", params={
+        "api-key": _key(src), "q": " AND ".join(words), "page-size": "20",
+        "order-by": "relevance", "show-fields": "trailText,byline",
+        "from-date": f"{_since(src, 2)}-01-01"})
+    items = []
+    for r in resp.json().get("response", {}).get("results", []):
+        fields = r.get("fields") or {}
+        items.append(Item(
+            source_id=src.id, url=r["webUrl"], title=clean_text(r.get("webTitle"), 300),
+            summary=clean_text(fields.get("trailText"), 600), publisher="The Guardian",
+            published=_iso(r.get("webPublicationDate")), kind=src.item_kind,
+        ))
+    return titled(items, query)[:limit]
+
 
 SEARCHERS: dict[str, Callable[[Source, str, httpx.Client, int], list[Item]]] = {
     "wordpress": search_wordpress,
@@ -286,6 +471,13 @@ SEARCHERS: dict[str, Callable[[Source, str, httpx.Client, int], list[Item]]] = {
     "openalex": search_openalex,
     "doaj": search_doaj,
     "arxiv": search_arxiv,
+    "govinfo": search_govinfo,
+    "regulations": search_regulations,
+    "openstates": search_openstates,
+    "legiscan": search_legiscan,
+    "fred": search_fred,
+    "courtlistener": search_courtlistener,
+    "guardian": search_guardian,
 }
 
 

@@ -67,9 +67,23 @@ They come in two ways:
     `params: {open_access: true}` keeps only works anyone can read and links the readable copy).
   - `kind: doaj` searches open-access journals (Directory of Open Access Journals).
   - `kind: arxiv` searches arXiv preprints.
+  - Keyed public-records and data APIs (each needs `secret: env:NAME`; add `private: false`,
+    since the records are public and only the key is yours):
+    `govinfo` (bills, Congressional Record, hearings, reports; api.data.gov key),
+    `regulations` (regulations.gov rulemaking; api.data.gov key), `openstates` (state bills,
+    `params: {jurisdiction: tx}`), `legiscan` (bills; `params: {state: US}` for Congress),
+    `fred` (economic series with their latest value), `courtlistener` (court opinions) and
+    `guardian` (Guardian archive). Full-text APIs keep only results whose title names the topic.
 
 Site searches and catalogs match every word, so when a whole question finds nothing,
 gazette searches its main keywords separately and ranks results by how many they match.
+
+## Credentials
+
+Config names a secret (`secret: env:NAME`); it never contains one. NAME is read from the
+environment or, failing that, from `<user dir>/secrets.env` (`NAME=value` lines, mode 600).
+The file exists because schedulers may scrub secrets from the jobs they run (Hermes cron
+does). Errors from keyed requests have the key redacted before they are reported.
 
 ## Scheduling
 

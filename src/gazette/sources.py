@@ -50,11 +50,23 @@ def struct_time(value) -> datetime | None:
     return datetime(*value[:6], tzinfo=UTC)
 
 
-def _request(source: Source, client: httpx.Client, url: str, **kw) -> httpx.Response:
+def _request(source: Source, client: httpx.Client, url: str, method: str = "GET", **kw) -> httpx.Response:
     secret = credentials.resolve(source.secret)
     headers = {k: credentials.fill(v, secret) for k, v in source.headers.items()}
-    resp = client.get(credentials.fill(url, secret), headers=headers, **kw)
-    resp.raise_for_status()
+    headers.update(kw.pop("headers", {}))
+    try:
+        resp = client.request(method, credentials.fill(url, secret), headers=headers, **kw)
+        resp.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        if not secret:
+            raise
+        # The message quotes the URL, which may carry the key: never let it reach a report.
+        raise httpx.HTTPStatusError(credentials.redact(str(exc), secret), request=exc.request,
+                                    response=exc.response) from None
+    except httpx.HTTPError as exc:
+        if not secret:
+            raise
+        raise type(exc)(credentials.redact(str(exc), secret)) from None
     return resp
 
 
