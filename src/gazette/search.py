@@ -17,9 +17,10 @@ from urllib.parse import parse_qs, urlsplit
 import feedparser
 import httpx
 
+from . import credentials
 from .config import Source
 from .models import Item, item_id
-from .sources import struct_time, clean_text, fetch_federal_register
+from .sources import _request, struct_time, clean_text, fetch_federal_register
 from .store import Store
 
 Provider = Callable[[str, httpx.Client, int], list[Item]]
@@ -99,6 +100,141 @@ def hacker_news(query: str, client: httpx.Client, limit: int) -> list[Item]:
             kind="community",
         ))
     return items
+
+
+def _iso(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
+
+
+WP_SKIP = ("page", "attachment", "nav_menu_item", "email", "newsletter")
+_STOP = {"the", "and", "for", "with", "what", "how", "why", "who", "does", "did", "are", "was", "about",
+         "from", "this", "that", "into", "over", "after", "new", "latest", "news"}
+
+
+def keywords(query: str, n: int = 3) -> list[str]:
+    """Up to n content words of a query, longest first."""
+    words = [w for w in re.findall(r"[\w'-]+", query.lower()) if len(w) > 2 and w not in _STOP]
+    return sorted(dict.fromkeys(words), key=len, reverse=True)[:n]
+
+
+def _first_hits(fetch: Callable[[str], list], query: str, text: Callable[[dict], str], limit: int) -> list:
+    """Hits for the whole query; failing that, for each keyword, ranked by keywords matched.
+
+    Site searches and data catalogs match every word, so a full question often finds
+    nothing. The per-word fallback runs only when the whole query came back empty.
+    """
+    hits = fetch(query)
+    words = keywords(query)
+    if hits or len(words) < 2:
+        return hits or (fetch(words[0]) if words and words[0] != query.lower() else [])
+    pooled: dict[str, tuple[int, int, dict]] = {}
+    for word in words:
+        for position, hit in enumerate(fetch(word)):
+            key = json.dumps(hit, sort_keys=True, default=str)[:400]
+            haystack = text(hit).lower()
+            pooled.setdefault(key, (sum(w in haystack for w in words), position, hit))
+    # Most keywords matched first; among equals, interleave each keyword's best hits.
+    ranked = sorted(pooled.values(), key=lambda t: (-t[0], t[1]))
+    return [hit for *_, hit in ranked][:limit]
+
+
+def search_wordpress(src: Source, query: str, client: httpx.Client, limit: int) -> list[Item]:
+    """Site search on a WordPress site (most think tanks, pollsters and many publishers)."""
+    def fetch(q: str) -> list:
+        resp = _request(src, client, src.url.rstrip("/") + "/wp-json/wp/v2/search",
+                        params={"search": q, "per_page": str(min(limit, 10)), "_embed": "self"})
+        return resp.json()
+
+    def text(hit: dict) -> str:
+        post = ((hit.get("_embedded") or {}).get("self") or [{}])[0]
+        return f"{hit.get('title', '')} {(post.get('excerpt') or {}).get('rendered', '')}"
+
+    items = []
+    for hit in _first_hits(fetch, query, text, min(limit, 10)):
+        if any(skip in str(hit.get("subtype", "")) for skip in WP_SKIP) or not hit.get("url"):
+            continue
+        post = ((hit.get("_embedded") or {}).get("self") or [{}])[0]
+        items.append(Item(
+            source_id=src.id, url=hit["url"], title=clean_text(hit.get("title"), 300),
+            summary=clean_text((post.get("excerpt") or {}).get("rendered")),
+            publisher=src.name or urlsplit(src.url).netloc.removeprefix("www."),
+            published=_iso(post.get("date_gmt") or post.get("date")), kind=src.item_kind,
+        ))
+    return items
+
+
+def search_socrata(src: Source, query: str, client: httpx.Client, limit: int) -> list[Item]:
+    """Dataset search in a Socrata open-data portal (e.g. data.texas.gov)."""
+    domain = urlsplit(src.url).netloc or src.url
+
+    def fetch(q: str) -> list:
+        resp = _request(src, client, "https://api.us.socrata.com/api/catalog/v1",
+                        params={"domains": domain, "q": q, "limit": str(min(limit, 10))})
+        return resp.json().get("results", [])
+
+    def text(hit: dict) -> str:
+        res = hit.get("resource") or {}
+        return f"{res.get('name', '')} {res.get('description', '')}"
+
+    items = []
+    for hit in _first_hits(fetch, query, text, min(limit, 10)):
+        res = hit.get("resource") or {}
+        columns = ", ".join((res.get("columns_name") or [])[:12])
+        summary = clean_text(res.get("description"), 500)
+        if columns:
+            summary += f" Columns: {columns}."
+        items.append(Item(
+            source_id=src.id, url=hit.get("permalink") or hit.get("link", ""), title=clean_text(res.get("name"), 300),
+            summary=summary.strip(), publisher=src.name or domain,
+            published=_iso(res.get("data_updated_at") or res.get("updatedAt")), kind=src.item_kind,
+        ))
+    return [i for i in items if i.url]
+
+
+def _abstract(index: dict | None) -> str:
+    if not index:
+        return ""
+    words = sorted((pos, word) for word, positions in index.items() for pos in positions)
+    return " ".join(w for _, w in words)
+
+
+def search_openalex(src: Source, query: str, client: httpx.Client, limit: int) -> list[Item]:
+    """Scholarly works from OpenAlex, newest decade by default (params.filter overrides)."""
+    since = datetime.now(UTC).year - int(src.params.get("years", 10))
+    params = {"search": query, "per_page": str(min(limit, 10)),
+              "filter": src.params.get("filter", f"from_publication_date:{since}-01-01"),
+              "select": "id,title,publication_date,doi,primary_location,cited_by_count,abstract_inverted_index"}
+    if src.params.get("mailto"):
+        params["mailto"] = src.params["mailto"]
+    if src.secret:
+        params["api_key"] = credentials.resolve(src.secret)
+    resp = _request(src, client, src.url or "https://api.openalex.org/works", params=params)
+    resp.raise_for_status()
+    items = []
+    for work in resp.json().get("results", []):
+        loc = work.get("primary_location") or {}
+        venue = (loc.get("source") or {}).get("display_name") or "OpenAlex"
+        url = work.get("doi") or loc.get("landing_page_url") or work.get("id", "")
+        abstract = clean_text(_abstract(work.get("abstract_inverted_index")), 700)
+        items.append(Item(
+            source_id=src.id, url=url, title=clean_text(work.get("title"), 300),
+            summary=f"{abstract} ({work.get('cited_by_count', 0)} citations)".strip(),
+            publisher=venue, published=_iso(work.get("publication_date")), kind=src.item_kind,
+        ))
+    return [i for i in items if i.url and i.title]
+
+
+SEARCHERS: dict[str, Callable[[Source, str, httpx.Client, int], list[Item]]] = {
+    "wordpress": search_wordpress,
+    "socrata": search_socrata,
+    "openalex": search_openalex,
+}
 
 
 GOOGLE_BATCH = "https://news.google.com/_/DotsSplashUi/data/batchexecute"
@@ -184,22 +320,31 @@ def store_search(db: Path, query: str, limit: int) -> list[Item]:
 
 
 def run(
-    query: str, providers: list[str], client: httpx.Client, limit: int, db: Path | None = None
+    query: str, providers: list[str], client: httpx.Client, limit: int, db: Path | None = None,
+    sources: list[Source] | None = None, source_limit: int = 5,
 ) -> tuple[list[Item], dict[str, str]]:
-    """Run one query across providers concurrently. Failures are reported, never fatal."""
+    """Run one query across providers and searchable sources concurrently.
+
+    Failures are reported, never fatal.
+    """
     items: list[Item] = []
     errors: dict[str, str] = {}
+    by_id = {s.id: s for s in sources or []}
 
     def call(name: str):
         try:
             if name == "store":
                 return name, store_search(db, query, limit) if db else []
+            if name in by_id:
+                src = by_id[name]
+                return name, SEARCHERS[src.kind](src, query, client, source_limit)
             return name, PROVIDERS[name](query, client, limit)
         except Exception as exc:  # noqa: BLE001
             return name, exc
 
-    with ThreadPoolExecutor(max_workers=len(providers) or 1) as pool:
-        for name, result in pool.map(call, providers):
+    names = list(providers) + list(by_id)
+    with ThreadPoolExecutor(max_workers=min(16, len(names)) or 1) as pool:
+        for name, result in pool.map(call, names):
             if isinstance(result, Exception):
                 errors[name] = f"{type(result).__name__}: {result}"
             else:

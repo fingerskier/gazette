@@ -1,0 +1,33 @@
+{# Shared classifier and balance markers for edition templates. #}
+{% set TOPIC_COLOURS = {"politics":"#5b2a6e","world":"#7a1f1f","business":"#1f4e79","technology":"#0f6b6b","health":"#2e6b3a",
+  "religion":"#7a5c00","crime":"#3d3d3d","disaster":"#a3480f","society":"#6b4e7a","sports":"#2b5e2b","unclear":"#bdb6a6"} %}
+{% set TONE_COLOURS = ["#a3260f","#d9a07f","#bdb6a6","#9cc08a","#2e6b3a"] %}
+{% set LEANS = [("left","#1f4e9c","L"),("lean-left","#6c8fc7","l"),("center","#8a8478","C"),("lean-right","#cf7a6a","r"),("right","#a3260f","R")] %}
+{% macro coverage(st) -%}
+{% if st.coverage %}<span class="cover" title="Covered by {% for key, _c, _a in LEANS %}{% if st.coverage.get(key) %}{{ st.coverage[key] }} {{ key }} {% endif %}{% endfor %}outlets (outlet lean, not article lean)">
+L {% for key, colour, abbr in LEANS %}<i class="{{ 'on' if st.coverage.get(key) }}" style="--l:{{ colour }}">{{ st.coverage.get(key) or '' }}</i>{% endfor %} R</span>
+{%- if st.one_sided %}<span class="blind" title="At least three rated outlets covered this, all on the {{ st.one_sided }}">covered only on the {{ st.one_sided }}</span>{% endif %}{% endif %}
+{%- endmacro %}
+{% macro signals(sg, st=none) -%}
+{% if sg or (st and st.coverage) %}<div class="sig">{% if st %}{{ coverage(st) }}{% endif %}
+  {%- if sg and sg.topic %}<span class="topic" style="--t:{{ TOPIC_COLOURS[sg.topic] }}">{{ sg.topic }}</span>{% endif %}
+  {%- if sg and sg.tone is not none %}<span class="tone" title="judged {{ sg.tone_label }} news for those affected"><span class="bar"><b style="left:{{ (sg.tone / 4 * 100)|round(1) }}%"></b></span>{{ sg.tone_label }} news</span>{% endif %}
+  {%- for f, n in (sg.forms.items() if sg else []) %}<span class="form {{ f }}" title="{{ n }} of {{ sg.judged }} reports read as {{ f }}">{{ f }}{% if sg.judged > 1 %} {{ n }}/{{ sg.judged }}{% endif %}</span>{% endfor %}
+  {%- if sg and sg.is_partisan %}<span class="partisan" title="left and right disagree on this issue">◐ partisan issue</span>
+    {%- for f, p in sg.frames.items() %}<span class="frame" style="--p:{{ (p * 100)|round }}%" title="coverage frames it in {{ f }} terms ({{ (p * 100)|round|int }}%)">{{ f }}</span>{% endfor %}
+  {%- endif %}
+</div>{% endif %}
+{%- endmacro %}
+
+{% macro glance(g) -%}
+{% if g %}
+<div class="glance">
+  <span>Topics</span>
+  <div class="stack">{% for t, n in g.topics %}<span style="flex:{{ n }};background:{{ TOPIC_COLOURS[t] }}" title="{{ n }} {{ t }}">{% if n / g.n >= 0.12 %}{{ t }} {{ n }}{% else %}{{ n }}{% endif %}</span>{% endfor %}</div>
+  {% if g.toned %}<span>Good / bad</span>
+  <div class="stack">{% for label, n in g.tones %}{% if n %}<span style="flex:{{ n }};background:{{ TONE_COLOURS[loop.index0] }}" title="{{ n }} {{ label }} news">{% if n / g.toned >= 0.12 %}{{ label }} {{ n }}{% else %}{{ n }}{% endif %}</span>{% endif %}{% endfor %}</div>{% endif %}
+  <span>Partisan</span>
+  <span class="note">{{ g.partisan }} of {{ g.n }} stories{% if g.frames %} · framed as {% for f, n in g.frames %}{{ f }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</span>
+</div>
+{% endif %}
+{%- endmacro %}

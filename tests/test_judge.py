@@ -64,7 +64,7 @@ def test_brief_judges_once_and_places_stories_by_beat(classified, transport):
     jev = FakeJev()
     config = cfg.load(classified)
     edition, written, _ = pipeline.brief(config, "morning", use_llm=False, client=httpx.Client(transport=transport),
-                                         now=NOW, judge_transport=httpx.MockTransport(jev))
+                                         now=NOW, judge_transport=httpx.MockTransport(jev), style="full")
     first = len(jev.requests)
     assert first == 5  # every public item in the window, one request each
     assert set(jev.requests[0]["questions"]) == {"topic", "tone", "form", "partisan", "beat:Technology",

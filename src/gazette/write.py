@@ -17,6 +17,7 @@ from .models import Citation, Edition, Item, Section, Segment, Story, WrittenSto
 QUALIFIERS = {"unverified", "disputed", "opinion", "uncited", "citation removed"}
 TOP_SECTION = "Top Stories"
 EXCERPT_WORDS = 220
+LINKS = 6  # article links kept per story
 
 
 class Numbering:
@@ -62,14 +63,29 @@ def _distinct_by_publisher(story: Story) -> list[Item]:
     return out
 
 
-def write_extractive(story: Story, numbers: Numbering) -> WrittenStory:
+def first_sentence(text: str, words: int = 40) -> str:
+    head = " ".join(text.split()[:words])
+    cut = head.find(". ", 40)
+    if cut != -1:
+        return head[: cut + 1]
+    return head if len(text.split()) <= words else head + "…"
+
+
+def _written(story: Story, headline: str, body: list[Segment]) -> WrittenStory:
+    return WrittenStory(headline=headline, body=body, grade=story.grade, sectors=list(story.sectors),
+                        signals=story.signals, coverage=dict(story.coverage),
+                        links=_distinct_by_publisher(story)[:LINKS])
+
+
+def write_extractive(story: Story, numbers: Numbering, synopsis: bool = False) -> WrittenStory:
     lead = lead_item(story)
+    if synopsis:
+        return _written(story, lead.title, [Segment(first_sentence(opening(lead)), [numbers.cite(lead)])])
     body = [Segment(text=opening(lead), cites=[numbers.cite(lead)])]
     others = [i for i in _distinct_by_publisher(story) if i is not lead]
     for item in others[:5]:
         body.append(Segment(text=f"{item.publisher}: {item.title}", cites=[numbers.cite(item)]))
-    return WrittenStory(headline=lead.title, body=body, grade=story.grade, sectors=list(story.sectors),
-                        signals=story.signals, coverage=dict(story.coverage))
+    return _written(story, lead.title, body)
 
 
 def validate_segment(raw: object, valid: set[int]) -> Segment | None:
@@ -127,11 +143,42 @@ ASK = """
 This edition answers a reader's question: {question}
 The headline and lede should answer it directly from the evidence: what is known, how
 well sourced it is, and what remains unclear. Story copy should stay relevant to the
-question; mention irrelevant items only if they change the answer."""
+question; mention irrelevant items only if they change the answer.
+Supporting material sits beside the news: "data" items are datasets and statistics (use
+them for figures and say what they measure and when); "research" items are studies, polls
+and think-tank work (attribute findings to the issuer, and name its leaning when one is
+given, e.g. "the right-leaning Heritage Foundation"); "reference" items give background
+and fact checks. Use them to put the news in context, not as news themselves.
+Write every story id in every section, supporting sections included: for a dataset, study
+or background item, one short paragraph on what it measures or finds and how it bears on
+the question."""
+
+SYNOPSIS = """You are the editor of a personal news briefing. Write a one-page TLDR of the
+news feed below: tight, neutral, plain English for a busy reader.
+
+Evidence: numbered source items grouped into stories (S1, S2, ...). Cite item numbers in "cites".
+- Every factual statement cites the items that support it. Anything the items do not
+  support must set "qualifier" to "unverified", "disputed" or "opinion".
+- Never invent item numbers. Never invent quotes.
+- Items marked "opinion piece" or "official statement": attribute their claims.
+
+Reply with one JSON object and nothing else:
+{
+  "headline": "the single most important development, at most 12 words",
+  "lede": {"text": "3-4 sentences, at most 70 words: what matters most across the whole feed and why", "cites": [1, 2]},
+  "stories": [
+    {"id": "S1", "headline": "at most 10 words",
+     "tldr": {"text": "one sentence, at most 22 words: what happened and why it matters", "cites": [1], "qualifier": null}}
+  ]
+}
+Keep every story id you were given, in order. The whole page must fit one printed sheet:
+respect the word limits."""
 
 
-def _evidence(sections: list[tuple[str, list[Story]]], numbers: Numbering) -> tuple[str, dict[str, Story]]:
+def _evidence(sections: list[tuple[str, list[Story]]], numbers: Numbering, *, synopsis: bool = False,
+              leans: dict[str, str] | None = None) -> tuple[str, dict[str, Story]]:
     lines, index = [], {}
+    leans = leans or {}
     n = 0
     for title, stories in sections:
         lines.append(f"## {title}")
@@ -140,7 +187,7 @@ def _evidence(sections: list[tuple[str, list[Story]]], numbers: Numbering) -> tu
             sid = f"S{n}"
             index[sid] = story
             lines.append(f"### {sid} (sourcing: {story.grade})")
-            for item in _distinct_by_publisher(story)[:6]:
+            for item in _distinct_by_publisher(story)[: 4 if synopsis else 6]:
                 num = numbers.cite(item)
                 when = item.published.strftime("%Y-%m-%d %H:%M UTC") if item.published else "undated"
                 kind = item.kind
@@ -149,8 +196,11 @@ def _evidence(sections: list[tuple[str, list[Story]]], numbers: Numbering) -> tu
                         (item.judgments["form"].get("probabilities") or {}).get(form, 0) >= 0.7:
                     kind += {"opinion": ", opinion piece", "analysis": ", analysis",
                              "official": ", official statement"}[form]
-                lines.append(f"[{num}] {item.publisher} ({kind}, {when}): {item.title}\n    {item.summary}")
-                if item.text:
+                if item.kind in ("research", "data") and leans.get(item.source_id):
+                    kind += f", issuer leans {leans[item.source_id]}"
+                summary = opening(item, 50) if synopsis else item.summary
+                lines.append(f"[{num}] {item.publisher} ({kind}, {when}): {item.title}\n    {summary}")
+                if item.text and not synopsis:
                     lines.append("    Excerpt: " + " ".join(item.text.split()[:EXCERPT_WORDS]))
     return "\n".join(lines), index
 
@@ -162,8 +212,15 @@ def write_edition(
     model: ChatModel | None = None,
     now: datetime | None = None,
     question: str | None = None,
+    style: str = "full",
+    leans: dict[str, str] | None = None,
 ) -> Edition:
-    """Write an edition from sections of ranked stories. `question` switches to ask mode."""
+    """Write an edition from sections of ranked stories. `question` switches to ask mode.
+
+    style "full" writes a newspaper (paragraphs per story); "synopsis" writes a one-page TLDR:
+    a short synopsis of the whole feed and one cited sentence per story, linking to the articles.
+    """
+    synopsis = style == "synopsis"
     now = now or datetime.now(UTC)
     numbers = Numbering()
     notes: list[str] = []
@@ -172,19 +229,19 @@ def write_edition(
     writer = "extractive"
 
     if model is not None:
-        evidence, index = _evidence(plan, numbers)
+        evidence, index = _evidence(plan, numbers, synopsis=synopsis, leans=leans)
         try:
-            system = SYSTEM + (ASK.format(question=question) if question else "")
+            system = (SYNOPSIS if synopsis else SYSTEM) + (ASK.format(question=question) if question else "")
             reply = parse_json(model.complete(system, f"Edition: {name}, {now:%A %B %d, %Y}\n\n{evidence}"))
             valid = numbers.valid
             for raw in reply.get("stories") or []:
                 story = index.get(str(raw.get("id")))
                 if story is None:
                     continue
-                body = [s for s in (validate_segment(b, valid) for b in raw.get("body") or []) if s]
+                parts = [raw.get("tldr")] if synopsis and raw.get("tldr") else raw.get("body") or []
+                body = [s for s in (validate_segment(b, valid) for b in parts) if s]
                 if body and raw.get("headline"):
-                    written[id(story)] = WrittenStory(str(raw["headline"]).strip(), body, story.grade,
-                                                      list(story.sectors), story.signals, dict(story.coverage))
+                    written[id(story)] = _written(story, str(raw["headline"]).strip(), body[:1] if synopsis else body)
             if reply.get("headline"):
                 headline = str(reply["headline"]).strip()
             lede = validate_segment(reply.get("lede"), valid)
@@ -197,7 +254,7 @@ def write_edition(
 
     sections = []
     for section_title, stories in plan:
-        out = [written.get(id(s)) or write_extractive(s, numbers) for s in stories]
+        out = [written.get(id(s)) or write_extractive(s, numbers, synopsis) for s in stories]
         if out:
             sections.append(Section(section_title, out))
 
@@ -217,7 +274,7 @@ def write_edition(
     lede, sections, lead, citations = _renumber(lede, sections, lead, numbers.citations())
     return Edition(title=title, name=name, created=now, headline=headline, lede=lede,
                    sections=sections, citations=citations, writer=writer, notes=notes, lead=lead,
-                   question=question)
+                   question=question, style=style)
 
 
 def _renumber(lede: Segment, sections: list[Section], lead: WrittenStory | None, cites: list[Citation]):

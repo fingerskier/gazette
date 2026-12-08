@@ -83,6 +83,11 @@ input:focus, select:focus { outline:2px solid var(--ink); outline-offset:-1px; }
 .tagchip.on { background:var(--c, var(--ink)); border-color:var(--c, var(--ink)); color:#fff; }
 
 /* editions */
+.styles { display:flex; gap:0; margin:10px 0 2px; }
+.styles button { border-radius:0; flex:1; }
+.styles button:first-child { border-radius:3px 0 0 3px; }
+.styles button:last-child { border-radius:0 3px 3px 0; margin-left:-1px; }
+.styles button.on { background:var(--ink); color:var(--paper); }
 .editions { display:grid; grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); gap:18px 24px; }
 .ed { border:1px solid var(--hair); background:#fffdf7; padding:12px 14px; }
 .ed .ttl { font:900 26px/1.1 "Old English Text MT","UnifrakturMaguntia",Georgia,serif; border:0; background:transparent; width:100%; padding:0; }
@@ -229,6 +234,8 @@ function colourFor(tag) {
   return i >= 0 ? PALETTE[i % PALETTE.length] : "#6b655a";
 }
 function groupOf(src) {
+  if (["research", "data", "reference"].includes(src.item_kind) || S.search_kinds.includes(src.kind))
+    return {key: "library", title: "Research & Data", c: "#0f6b6b"};
   if (src.tags.includes("general")) return {key: "general", title: "Top Stories", c: "#1a1a1a"};
   for (const [i, s] of S.sectors.entries())
     if (s.tags.some(t => src.tags.includes(t))) return {key: s.name, title: s.name, c: PALETTE[i % PALETTE.length]};
@@ -274,7 +281,7 @@ function renderPress() {
 
 function renderWire() {
   const groups = new Map();
-  const order = ["general", ...S.sectors.map(s => s.name), "records", "unfiled"];
+  const order = ["general", ...S.sectors.map(s => s.name), "library", "records", "unfiled"];
   order.forEach(k => groups.set(k, null));
   for (const src of S.sources) {
     const g = groupOf(src);
@@ -485,6 +492,11 @@ function renderEditions() {
       el("input", {class: "ttl", value: e.title, onchange: ev => act(null, () => api("PUT", `/api/editions/${e.name}`, {title: ev.target.value}), "Title saved")}),
       tl, range, label,
       el("div", {class: "steppers"}, stepper("top", "Top stories", 1, 15), stepper("per_sector", "Per beat", 0, 12)),
+      el("div", {class: "styles", role: "group", "aria-label": "style"},
+        ...[["synopsis", "One-page synopsis", "a TLDR of the feed: one cited line per story, linking to the articles"],
+            ["full", "Full paper", "the newspaper: written stories with paragraphs and a source list"]].map(([v, label, tip]) =>
+          el("button", {class: "ghost small" + (e.style === v ? " on" : ""), title: tip, "aria-pressed": String(e.style === v),
+            onclick: () => e.style !== v && act(null, () => api("PUT", `/api/editions/${e.name}`, {style: v}), `${e.name}: ${label.toLowerCase()}`)}, label))),
       el("div", {class: "bar"},
         S.editions.length > 1 ? el("button", {class: "ghost small", onclick: () => confirm(`Drop the ${e.name} edition?`) &&
           act(null, () => api("DELETE", `/api/editions/${e.name}`), "Edition dropped")}, "Drop") : el("span"),

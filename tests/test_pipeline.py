@@ -14,6 +14,7 @@ from .conftest import NOW, FakeModel
 
 def run(home, transport, **kw):
     config = cfg.load(home)
+    kw.setdefault("style", "full")  # these tests check the newspaper; synopsis has its own tests
     return pipeline.brief(config, client=make_client(transport), now=NOW, **kw)
 
 

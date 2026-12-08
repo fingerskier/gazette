@@ -97,7 +97,7 @@ def cmd_fetch(args) -> int:
 def cmd_brief(args) -> int:
     config = cfg.load(paths.user_dir(args.home))
     edition, written, report = pipeline.brief(
-        config, args.edition, use_llm=not args.no_llm, skip_fetch=args.no_fetch
+        config, args.edition, use_llm=not args.no_llm, skip_fetch=args.no_fetch, style=args.style
     )
     if report:
         print(f"fetched {report.fetched} items, {report.new} new")
@@ -183,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("edition", nargs="?", help="edition name from profile.yaml (default: first)")
     p.add_argument("--no-llm", action="store_true", help="extractive copy only")
     p.add_argument("--no-fetch", action="store_true", help="use what is already in the store")
+    p.add_argument("--style", choices=cfg.STYLES, help="override the edition's style: one-page synopsis or full paper")
     p.add_argument("--open", action="store_true", help="open the HTML in a browser")
     p.set_defaults(fn=cmd_brief)
 

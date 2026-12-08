@@ -38,7 +38,7 @@ class Item:
     summary: str
     publisher: str
     published: datetime | None
-    kind: str = "news"  # news | primary (official record) | community | reference
+    kind: str = "news"  # news | primary (official record) | community | reference | research | data
     private: bool = False
     id: str = ""
     text: str = ""  # extracted article text, when fetched
@@ -72,8 +72,9 @@ class Story:
         """Sourcing grade shown to the reader."""
         if any(i.kind == "primary" for i in self.items):
             return "primary record"
-        if all(i.kind == "reference" for i in self.items):
-            return "reference"
+        for kind in ("reference", "research", "data"):
+            if all(i.kind == kind for i in self.items):
+                return kind
         if len(self.publishers) >= 2:
             return "corroborated"
         if any(i.kind == "community" for i in self.items):
@@ -98,6 +99,7 @@ class WrittenStory:
     sectors: list[str] = field(default_factory=list)
     signals: Signals | None = None
     coverage: dict[str, int] = field(default_factory=dict)
+    links: list[Item] = field(default_factory=list)  # the articles themselves, one per publisher
 
     @property
     def one_sided(self) -> str | None:
@@ -139,3 +141,4 @@ class Edition:
     question: str | None = None  # set for ask-mode reports
     source_errors: dict[str, str] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    style: str = "full"  # full | synopsis

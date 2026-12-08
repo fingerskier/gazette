@@ -2,14 +2,16 @@
 
 A personal newspaper engine. Gazette reads any sources you point it at (news outlets,
 government records, community sites, and private feeds only you can access), groups what
-they say into stories, and writes a newsprint-style edition: a headline, a solid opening
-paragraph, then sections with numbered citations.
+they say into stories, and writes a brief: by default a one-page TLDR (a short synopsis of
+the whole feed, then one cited line per story linking straight to the articles), or a full
+newsprint edition with written stories and numbered citations.
 
 - **Top Stories**: what's trending, ranked by how many independent publishers carry it.
 - **Your sectors**: important news in the areas you track, from keywords and source tags.
 - **Ask about anything**: `gazette ask "a person, event or topic"` searches news, government
-  records, background and discussion, follows up on gaps, extracts article text, and writes
-  a cited report. The raw material it gathered can be saved to an archive folder (for
+  records, supporting data and research (open-data catalogs, think tanks, pollsters,
+  scholarship), background and discussion, follows up on gaps, extracts article text, and
+  writes a cited report. The raw material it gathered can be saved to an archive folder (for
   example a knowledge base) as Markdown.
 - **Sourcing you can see**: every story is graded (primary record, corroborated, single
   source, community report, reference). The writer can say anything, but copy that isn't backed by a
@@ -33,6 +35,38 @@ any OpenAI-compatible endpoint (Ollama, vLLM, a hosted API), or, with `backend: 
 provider you are already signed in to in [Hermes Agent](https://github.com/NousResearch/hermes-agent)
 (`anthropic`, `openai-codex`, `xai-oauth`, ...). Hermes supplies the credential; gazette never
 sees it.
+
+## Briefs: synopsis or full paper
+
+Each edition in `profile.yaml` has a `style`:
+
+- `synopsis` (default): one printed page. A headline and a 3-4 sentence synopsis of the
+  whole feed, then every story as one cited sentence with links to the articles themselves
+  (publisher names), plus small markers for coverage balance, topic and partisan issues.
+- `full`: the newspaper, with written stories, paragraphs and a numbered source list.
+
+Switch per edition on the settings page, or for one run with `gazette brief --style full`.
+
+## Research and data
+
+News is what briefs print. Sources whose `item_kind` is `research`, `data` or `reference`
+(think tanks, pollsters, statistical agencies, fact-checkers, encyclopedias) are kept out of
+briefs and used by `gazette ask`, which lays them out as Data, Research and Background
+sections beside the coverage. The writer uses data for figures, attributes research to its
+issuer (naming its lean when you set one), and says what each item can and cannot show.
+
+They come in two ways:
+
+- **Feeds**, polled like any source and found later by searching the store:
+  `{id: heritage, kind: rss, url: "https://www.heritage.org/rss", item_kind: research, lean: right}`
+- **Searchable sources**, queried live when you ask, never polled (no keys needed):
+  - `kind: wordpress, url: https://site` uses the site search of WordPress sites (many think tanks and
+    pollsters).
+  - `kind: socrata, url: https://data.texas.gov` searches an open-data catalog's datasets.
+  - `kind: openalex` searches scholarly works (newest ten years by default).
+
+Site searches and catalogs match every word, so when a whole question finds nothing,
+gazette searches its main keywords separately and ranks results by how many they match.
 
 ## Balance
 
@@ -121,13 +155,14 @@ gazette sources add URL [--tag general] [--item-kind primary] [--secret env:NAME
                                    (an HTML page URL is resolved to the feed it advertises)
 gazette sources remove|enable|disable ID
 gazette fetch                      fetch all sources into the store
-gazette brief [EDITION] [--no-llm] [--no-fetch] [--open]
+gazette brief [EDITION] [--style synopsis|full] [--no-llm] [--no-fetch] [--open]
 gazette ask QUESTION... [--no-llm] [--no-followups] [--no-save] [--open]
 gazette serve [--port 8742] [--open]
 ```
 
 Ask mode uses free, keyless providers: Bing News and Google News RSS, Wikipedia, the
-Federal Register, Hacker News, and your own store (which includes your private sources).
+Federal Register, Hacker News, your searchable sources (WordPress sites, open-data catalogs,
+OpenAlex), and your own store (which includes your private sources).
 Google News links are resolved to publisher pages when Google allows it; when it rate
 limits, the report says so and keeps the Google link. Article text is extracted from
 publicly served pages only.
@@ -136,8 +171,9 @@ publicly served pages only.
 
 ```
 src/gazette/
-  sources.py    adapters: rss, federal_register (more to come)
-  search.py     ask-mode search providers and Google News link resolution
+  sources.py    feed adapters: rss, federal_register; feed discovery
+  search.py     ask-mode search: news providers, searchable sources (wordpress, socrata,
+                openalex), Google News link resolution
   extract.py    article text extraction
   ask.py        search → follow up → extract → group → write → archive
   archive.py    raw topic aggregates (Markdown) and their index
@@ -147,6 +183,7 @@ src/gazette/
   llm.py        writer models: OpenAI-compatible client, Hermes bridge
   judge.py      item judgments (TypeSafe Jev): topic, tone, form, partisanship, frames, beats
   render.py     HTML and Markdown (with frontmatter) renderers and sinks
+  templates/    edition (full paper), synopsis (one page), shared markers, settings page
   pipeline.py   fetch → store → collate → write → render → deliver
   settings.py   comment-preserving, validated edits to the config files
   web.py        the settings desk (`gazette serve`)

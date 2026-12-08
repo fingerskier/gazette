@@ -156,7 +156,7 @@ def fetch_all(
         except Exception as exc:  # noqa: BLE001 - one bad source must not sink the edition
             return src, exc
 
-    enabled = [s for s in sources if s.enabled]
+    enabled = [s for s in sources if s.enabled and s.kind in ADAPTERS]  # search kinds are never polled
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for src, result in pool.map(run, enabled):
             if isinstance(result, Exception):

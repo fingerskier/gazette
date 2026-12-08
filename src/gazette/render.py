@@ -35,6 +35,11 @@ class _View:
         return self.e.created.astimezone().strftime("%A, %B %d, %Y · %I:%M %p %Z")
 
     @property
+    def cited(self) -> dict:
+        """Citation number -> item, so synopsis citations can link straight to the article."""
+        return {c.number: c.item for c in self.e.citations}
+
+    @property
     def stories(self) -> list[WrittenStory]:
         lead = [self.e.lead] if self.e.lead else []
         return lead + [st for sec in self.e.sections for st in sec.stories]
@@ -67,7 +72,8 @@ class _View:
 
 
 def render(edition: Edition, fmt: str) -> str:
-    template = _env.get_template(f"edition.{fmt}.j2")
+    base = "synopsis" if edition.style == "synopsis" else "edition"
+    template = _env.get_template(f"{base}.{fmt}.j2")
     return template.render(e=_View(edition))
 
 

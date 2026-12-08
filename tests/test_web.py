@@ -167,3 +167,29 @@ def test_lean_is_validated_and_round_trips(client, home):
     assert cfg.load(home).source("alpha").lean == ""
     assert "lean" not in (home / "sources.yaml").read_text()
     assert client.get("/api/state").json()["leans"][0] == "left"
+
+
+def test_edition_style_round_trips(client, home):
+    assert client.get("/api/state").json()["editions"][0]["style"] == "synopsis"
+    assert client.put("/api/editions/morning", headers=W, json={"style": "tabloid"}).status_code == 400
+    assert client.put("/api/editions/morning", headers=W, json={"style": "full"}).status_code == 200
+    assert cfg.load(home).profile.editions["morning"].style == "full"
+    # other edition fields survive a style change
+    assert cfg.load(home).profile.editions["morning"].window_hours == 24
+
+
+def test_new_edition_key_lands_above_following_comments(home):
+    path = home / "profile.yaml"
+    text = path.read_text().replace(
+        "  morning: {title: Test Gazette, window_hours: 24, top: 3, per_sector: 2}\n",
+        "  morning:\n    title: Test Gazette\n    window_hours: 24\n    top: 3\n    per_sector: 2\n",
+    ).replace("sinks:", "\n# Where output goes.\nsinks:")
+    assert "per_sector: 2\n\n# Where" in text
+    path.write_text(text)
+    ed = Editor(home)
+    ed.set_edition("morning", {"style": "full"})
+    ed.save()
+    out = path.read_text()
+    assert "per_sector: 2\n    style: full\n" in out
+    assert out.index("style: full") < out.index("# Where output goes.")
+    assert cfg.load(home).profile.editions["morning"].style == "full"

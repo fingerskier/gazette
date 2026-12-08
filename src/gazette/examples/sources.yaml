@@ -1,8 +1,10 @@
 # What to read. Generic examples only -- your real list lives in your user directory.
 #
-# kind:       rss | federal_register
+# kind:       rss | federal_register (polled for every edition), or
+#             wordpress | socrata | openalex (searched live by `gazette ask`, never polled)
 # tags:       "general" feeds the Top Stories page; other tags can pin a source to a sector
-# item_kind:  news | primary (official record) | community
+# item_kind:  news | primary (official record) | community: printed in briefs
+#             research | data | reference: supporting material for ask-mode reports only
 # secret:     credential reference (env:NAME); use {secret} in url or headers
 # private:    true for sources only you can access (implied by secret)
 # lean:       optional outlet lean: left | lean-left | center | lean-right | right. Approximate,
@@ -70,3 +72,21 @@ sources:
   #   kind: rss
   #   url: https://example.com/feed?token={secret}
   #   secret: env:EXAMPLE_FEED_TOKEN
+  # Supporting material for `gazette ask` (never printed in briefs).
+  - id: our-world-in-data
+    kind: rss
+    name: Our World in Data
+    url: https://ourworldindata.org/atom.xml
+    item_kind: data
+  - id: kff
+    kind: wordpress             # searched through the site's WordPress search
+    name: KFF (health policy)
+    url: https://www.kff.org
+    lean: center
+  - id: cdc-data
+    kind: socrata               # dataset search in an open-data catalog
+    name: CDC data
+    url: https://data.cdc.gov
+  - id: openalex
+    kind: openalex              # scholarly works
+    name: OpenAlex

@@ -144,7 +144,9 @@ def state(home: Path, now: datetime | None = None) -> dict:
         "sectors": sectors,
         "leans": list(cfg.LEANS),
         "editions": [{"name": e.name, "title": e.title, "window_hours": e.window_hours, "top": e.top,
-                      "per_sector": e.per_sector} for e in p.editions.values()],
+                      "per_sector": e.per_sector, "style": e.style} for e in p.editions.values()],
+        "styles": list(cfg.STYLES),
+        "search_kinds": list(cfg.SEARCH_KINDS),
         "archive": {"path": p.archive.path, "index": p.archive.index} if p.archive else None,
         "llm": ({"backend": p.llm.backend, "provider": p.llm.provider, "model": p.llm.model,
                  "base_url": p.llm.base_url, "api_key": p.llm.api_key} if p.llm else None),
@@ -250,6 +252,8 @@ def create_app(home: Path, *, client=None, model_factory=from_config, allowed_ho
                 spec[key] = int(data[key])
         if "title" in data:
             spec["title"] = str(data["title"]).strip() or "The Gazette"
+        if "style" in data:
+            spec["style"] = str(data["style"])  # validated by the profile parser on save
         return JSONResponse(await run_in_threadpool(edit, lambda ed: ed.set_edition(name, spec)))
 
     async def delete_edition(request: Request) -> Response:

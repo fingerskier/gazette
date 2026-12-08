@@ -11,12 +11,15 @@ sectors:
   - name: Policy & Regulation
     keywords: [Congress, Senate, "executive order", "Supreme Court", regulation, tariff]
 
+# style: synopsis (one printed page: a short synopsis, then one cited line per story with
+# links to the articles) or full (the newspaper, with written stories).
 editions:
   morning:
     title: The Gazette
     window_hours: 14
     top: 6
     per_sector: 4
+    style: synopsis
   evening:
     title: The Evening Gazette
     window_hours: 10

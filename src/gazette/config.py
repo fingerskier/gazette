@@ -14,8 +14,14 @@ from typing import Any
 
 import yaml
 
-SOURCE_KINDS = ("rss", "federal_register")
-ITEM_KINDS = ("news", "primary", "community", "reference")
+FEED_KINDS = ("rss", "federal_register")  # polled for every edition
+SEARCH_KINDS = ("wordpress", "socrata", "openalex")  # queried live by ask mode, never polled
+SOURCE_KINDS = FEED_KINDS + SEARCH_KINDS
+ITEM_KINDS = ("news", "primary", "community", "reference", "research", "data")
+# What briefs print. Research, data and reference items support ask-mode reports instead.
+NEWS_KINDS = ("news", "primary", "community")
+SEARCH_ITEM_KINDS = {"wordpress": "research", "socrata": "data", "openalex": "research"}
+STYLES = ("synopsis", "full")  # one-page TLDR with links, or the full newspaper
 # Outlet lean on the US left-right axis, as media-bias raters describe outlets. Optional and
 # approximate; describes the outlet, never a single article.
 LEANS = ("left", "lean-left", "center", "lean-right", "right")
@@ -62,6 +68,7 @@ class EditionSpec:
     window_hours: int = 18
     top: int = 6
     per_sector: int = 4
+    style: str = "synopsis"  # one of STYLES
 
 
 @dataclass
@@ -182,8 +189,10 @@ def parse_source(raw: dict[str, Any]) -> Source:
         raise ConfigError(f"source {src.id}: item_kind must be one of {ITEM_KINDS}")
     if src.lean and src.lean not in LEANS:
         raise ConfigError(f"source {src.id}: lean must be one of {LEANS} or empty")
-    if src.kind == "rss" and not src.url:
-        raise ConfigError(f"source {src.id}: rss needs a url")
+    if src.kind in ("rss", "wordpress", "socrata") and not src.url:
+        raise ConfigError(f"source {src.id}: {src.kind} needs a url")
+    if src.kind in SEARCH_KINDS and "item_kind" not in raw:
+        src.item_kind = SEARCH_ITEM_KINDS[src.kind]  # a news site's search can still say item_kind: news
     if src.secret and not src.private:
         src.private = True  # anything needing a credential is private by definition
     return src
@@ -222,6 +231,9 @@ def parse_profile(data: dict[str, Any]) -> Profile:
         name: _build(EditionSpec, {"name": name, **(spec or {})}, f"edition {name}")
         for name, spec in (data.get("editions") or {"daily": {}}).items()
     }
+    for spec in editions.values():
+        if spec.style not in STYLES:
+            raise ConfigError(f"edition {spec.name}: style must be one of {STYLES}")
     sinks = [_build(Sink, s, "sink") for s in data.get("sinks") or []]
     llm_raw = data.get("llm")
     llm = _build(LLMConfig, llm_raw, "llm") if llm_raw else None
@@ -255,6 +267,8 @@ def source_row(s: Source) -> dict[str, Any]:
     defaults = Source(id="", kind="")
     for key in ("name", "url", "tags", "item_kind", "params", "secret", "headers", "private", "enabled", "classify", "lean"):
         value = getattr(s, key)
-        if value != getattr(defaults, key):
+        default = SEARCH_ITEM_KINDS[s.kind] if key == "item_kind" and s.kind in SEARCH_KINDS \
+            else getattr(defaults, key)
+        if value != default:
             row[key] = value
     return row

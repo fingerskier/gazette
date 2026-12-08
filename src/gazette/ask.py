@@ -17,7 +17,7 @@ import httpx
 from . import extract, judge, paths, search, sources
 from .archive import save_aggregate
 from .collate import cluster, tokens
-from .config import Config
+from .config import SEARCH_KINDS, Config
 from .llm import ChatModel, LLMError, from_config, parse_json
 from .models import Edition, Item, Story
 from .render import deliver
@@ -27,6 +27,8 @@ from .write import write_edition
 SECTIONS = (
     ("Coverage", ("news",)),
     ("Official Records", ("primary",)),
+    ("Data", ("data",)),
+    ("Research", ("research",)),
     ("Background", ("reference",)),
     ("Discussion", ("community",)),
 )
@@ -76,9 +78,11 @@ def relevance(item: Item, terms: set[str]) -> int:
 
 
 def relevant(item: Item, terms: set[str]) -> bool:
-    """News must share a term with the searches; background articles must be about them."""
-    if item.kind == "reference":
+    """News must share a term with the searches; supporting material must be about them."""
+    if item.kind in ("reference", "data"):
         return bool(terms & tokens(item.title)) and relevance(item, terms) >= min(2, len(terms))
+    if item.kind == "research":  # very short titles are catalogue noise ("Texas", "Introduction")
+        return len(item.title.split()) >= 3 and relevance(item, terms) >= min(2, len(terms))
     return relevance(item, terms) > 0
 
 
@@ -130,7 +134,8 @@ def ask(
     if not use_llm:
         model = None
 
-    items, errors = search.run(question, scfg.providers, client, scfg.per_provider, db)
+    searchable = [s for s in config.sources if s.enabled and s.kind in SEARCH_KINDS]
+    items, errors = search.run(question, scfg.providers, client, scfg.per_provider, db, sources=searchable)
     queries = [question]
     if model and followups and scfg.followups:
         try:
@@ -141,7 +146,8 @@ def ask(
         # Follow-ups skip slow-moving background providers already covered by the question.
         providers = [p for p in scfg.providers if p not in ("wikipedia",)]
         for q in extra:
-            more, errs = search.run(q, providers, client, max(5, scfg.per_provider // 2), db)
+            more, errs = search.run(q, providers, client, max(5, scfg.per_provider // 2), db,
+                                    sources=searchable, source_limit=3)
             items.extend(more)
             errors.update({f"{k} ({q})": v for k, v in errs.items()})
         queries += extra
@@ -178,7 +184,8 @@ def ask(
         store.close()
 
     title = next(iter(config.profile.editions.values())).title if config.profile.editions else "The Gazette"
-    edition = write_edition(title, "report", plan, model=model, now=now, question=question)
+    edition = write_edition(title, "report", plan, model=model, now=now, question=question,
+                            leans={s.id: s.lean for s in config.sources if s.lean})
     edition.notes = notes + edition.notes
     edition.source_errors = errors
     written = deliver(edition, config.profile.sinks, config.home / "editions")

@@ -10,7 +10,7 @@ import httpx
 
 from . import judge, paths, sources
 from .collate import collate
-from .config import Config
+from .config import FEED_KINDS, NEWS_KINDS, Config
 from .llm import ChatModel, from_config
 from .models import Edition
 from .render import deliver
@@ -39,7 +39,7 @@ def fetch(config: Config, client: httpx.Client | None = None, now: datetime | No
             counts[0] += 1
             counts[1] += i.id not in known
         rows = [(s.id, s.id not in errors, *per_source.get(s.id, [0, 0]), errors.get(s.id, ""))
-                for s in config.sources if s.enabled]
+                for s in config.sources if s.enabled and s.kind in FEED_KINDS]
         store.log_fetches(rows, now)
     finally:
         store.close()
@@ -56,6 +56,7 @@ def brief(
     now: datetime | None = None,
     skip_fetch: bool = False,
     judge_transport: httpx.BaseTransport | None = None,
+    style: str | None = None,
 ) -> tuple[Edition, list[Path], FetchReport | None]:
     now = now or datetime.now(UTC)
     editions = config.profile.editions
@@ -72,6 +73,8 @@ def brief(
         # Only consider items from currently configured sources.
         configured = {s.id for s in config.sources if s.enabled}
         items = [i for i in items if i.source_id in configured]
+        # Briefs are news. Research, data and reference items wait for ask-mode reports.
+        items = [i for i in items if i.kind in NEWS_KINDS]
 
         jev = judge.from_config(config, notes, transport=judge_transport)
         usage = judge.Usage()
@@ -97,7 +100,8 @@ def brief(
     if use_llm and model is None:
         model = from_config(config.profile.llm, notes)
     plan = [(TOP_SECTION, top)] + list(sectors.items())
-    edition = write_edition(spec.title, name, plan, model=model if use_llm else None, now=now)
+    edition = write_edition(spec.title, name, plan, model=model if use_llm else None, now=now,
+                            style=style or spec.style)
     edition.notes = notes + edition.notes
     if report:
         edition.source_errors = report.errors

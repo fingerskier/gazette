@@ -51,6 +51,23 @@ def check_secret_ref(ref: str | None) -> None:
         raise cfg.ConfigError("a secret must be a reference such as env:MY_TOKEN, never the value itself")
 
 
+def _set_key(m: CommentedMap, key: str, value: Any) -> None:
+    """Set a key; a new one goes last and takes over comments that trailed the old last key.
+
+    ruamel attaches a comment block that follows a mapping to its last key, so a key appended
+    naively would be written below those comments (below, say, the next section's heading).
+    """
+    keys = list(m.keys())
+    m[key] = value
+    if key in keys or not keys:
+        return
+    last = keys[-1]
+    tokens = m.ca.items.get(last)
+    if tokens and len(tokens) > 2 and tokens[2] is not None:
+        m.ca.items[key] = [None, None, tokens[2], None]
+        tokens[2] = None
+
+
 class Editor:
     """Load both config files, change them, and save only if the result is valid."""
 
@@ -156,9 +173,9 @@ class Editor:
             raise cfg.ConfigError("edition names are lowercase letters, digits and dashes")
         editions = self.profile_doc.setdefault("editions", CommentedMap())
         m = editions.get(name) or CommentedMap()
-        for key in ("title", "window_hours", "top", "per_sector"):
+        for key in ("title", "window_hours", "top", "per_sector", "style"):
             if key in spec:
-                m[key] = spec[key]
+                _set_key(m, key, spec[key])
         editions[name] = m
 
     def remove_edition(self, name: str) -> None:
