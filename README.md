@@ -34,6 +34,16 @@ provider you are already signed in to in [Hermes Agent](https://github.com/NousR
 (`anthropic`, `openai-codex`, `xai-oauth`, ...). Hermes supplies the credential; gazette never
 sees it.
 
+## Balance
+
+Sources can carry an optional `lean` (left, lean-left, center, lean-right, right): the outlet's
+usual position as media-bias raters describe it, set by you and editable on the settings
+page. It never labels an article. With leans set, each story shows which camps carried it, as
+five squares running left to right; a story that at least three rated outlets covered, all on
+one side, is flagged "covered only on the left/right". The settings page shows a balance bar
+for each group of sources. Read the squares alongside the classifier's article-level signals:
+a right-leaning outlet can run straight news, and the reverse.
+
 ## Classification
 
 With a `classify:` block in `profile.yaml` and a [TypeSafe](https://typesafe.ai) key in the

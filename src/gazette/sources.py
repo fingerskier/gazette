@@ -144,7 +144,7 @@ def make_client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
 
 
 def fetch_all(
-    sources: list[Source], client: httpx.Client, workers: int = 8
+    sources: list[Source], client: httpx.Client, workers: int = 16
 ) -> tuple[list[Item], dict[str, str]]:
     """Fetch every enabled source concurrently. Failures are reported, never fatal."""
     items: list[Item] = []

@@ -16,6 +16,9 @@ import yaml
 
 SOURCE_KINDS = ("rss", "federal_register")
 ITEM_KINDS = ("news", "primary", "community", "reference")
+# Outlet lean on the US left-right axis, as media-bias raters describe outlets. Optional and
+# approximate; describes the outlet, never a single article.
+LEANS = ("left", "lean-left", "center", "lean-right", "right")
 
 
 class ConfigError(ValueError):
@@ -36,6 +39,7 @@ class Source:
     private: bool = False
     enabled: bool = True
     classify: bool | None = None  # send items to the classifier; private sources default to no
+    lean: str = ""  # one of LEANS, or empty when the axis does not apply (wire, world, trade, government)
 
     @property
     def general(self) -> bool:
@@ -176,6 +180,8 @@ def parse_source(raw: dict[str, Any]) -> Source:
         raise ConfigError(f"source {src.id}: unknown kind {src.kind!r} (one of {SOURCE_KINDS})")
     if src.item_kind not in ITEM_KINDS:
         raise ConfigError(f"source {src.id}: item_kind must be one of {ITEM_KINDS}")
+    if src.lean and src.lean not in LEANS:
+        raise ConfigError(f"source {src.id}: lean must be one of {LEANS} or empty")
     if src.kind == "rss" and not src.url:
         raise ConfigError(f"source {src.id}: rss needs a url")
     if src.secret and not src.private:
@@ -247,7 +253,7 @@ def source_row(s: Source) -> dict[str, Any]:
     """A source as it is written in sources.yaml: only the fields that differ from defaults."""
     row: dict[str, Any] = {"id": s.id, "kind": s.kind}
     defaults = Source(id="", kind="")
-    for key in ("name", "url", "tags", "item_kind", "params", "secret", "headers", "private", "enabled", "classify"):
+    for key in ("name", "url", "tags", "item_kind", "params", "secret", "headers", "private", "enabled", "classify", "lean"):
         value = getattr(s, key)
         if value != getattr(defaults, key):
             row[key] = value

@@ -26,7 +26,7 @@ tags: [news, gazette]
 
 ### {{ st.headline }}
 
-*{{ st.grade }}{% if st.sectors %} · {{ st.sectors|join(', ') }}{% endif %}{% if st.signals %}{% set sg = st.signals %}{% if sg.topic and sg.topic not in st.sectors|map('lower') %} · {{ sg.topic }}{% endif %}{% if sg.tone_label %} · {{ sg.tone_label }} news{% endif %}{% for f in sg.forms %} · {{ f }}{% endfor %}{% if sg.is_partisan %} · partisan issue{% for f in sg.frames %} · {{ f }} framing{% endfor %}{% endif %}{% endif %}*
+*{{ st.grade }}{% if st.sectors %} · {{ st.sectors|join(', ') }}{% endif %}{% if st.signals %}{% set sg = st.signals %}{% if sg.topic and sg.topic not in st.sectors|map('lower') %} · {{ sg.topic }}{% endif %}{% if sg.tone_label %} · {{ sg.tone_label }} news{% endif %}{% for f in sg.forms %} · {{ f }}{% endfor %}{% if sg.is_partisan %} · partisan issue{% for f in sg.frames %} · {{ f }} framing{% endfor %}{% endif %}{% endif %}{% if st.coverage %} · outlets: {% for k in ["left", "lean-left", "center", "lean-right", "right"] if st.coverage.get(k) %}{{ st.coverage[k] }} {{ k }}{% if not loop.last %}, {% endif %}{% endfor %}{% if st.one_sided %} (covered only on the {{ st.one_sided }}){% endif %}{% endif %}*
 
 {% for s in st.body %}{{ seg(s) }}
 

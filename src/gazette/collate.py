@@ -164,9 +164,23 @@ def sector_pages(
     return pages
 
 
+def coverage(stories: list[Story], config: Config) -> None:
+    """Count, per story, how many distinct publishers of each outlet lean carried it."""
+    lean = {s.id: s.lean for s in config.sources if s.lean}
+    for story in stories:
+        seen: dict[str, str] = {}
+        for item in story.items:
+            if item.source_id in lean:
+                seen.setdefault(item.publisher, lean[item.source_id])
+        story.coverage = {}
+        for value in seen.values():
+            story.coverage[value] = story.coverage.get(value, 0) + 1
+
+
 def collate(items: list[Item], config: Config, spec: EditionSpec) -> tuple[list[Story], dict[str, list[Story]]]:
     items = sorted(items, key=lambda i: i.published or datetime.min.replace(tzinfo=UTC), reverse=True)
     stories = cluster(items)
     tag_sectors(stories, config)
+    coverage(stories, config)
     top = front_page(stories, config, spec)
     return top, sector_pages(stories, config, spec, exclude=top)

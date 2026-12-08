@@ -156,3 +156,14 @@ def test_beat_description_and_private_classify_opt_in(client, home):
     assert cfg.load(home).source("letter").classify is True
     client.patch("/api/sources/letter", headers=W, json={"classify": None})
     assert cfg.load(home).source("letter").classify is None
+
+
+def test_lean_is_validated_and_round_trips(client, home):
+    assert client.patch("/api/sources/alpha", headers=W, json={"lean": "far-left"}).status_code == 400
+    assert client.patch("/api/sources/alpha", headers=W, json={"lean": "lean-right"}).status_code == 200
+    assert cfg.load(home).source("alpha").lean == "lean-right"
+    assert "lean: lean-right" in (home / "sources.yaml").read_text()
+    client.patch("/api/sources/alpha", headers=W, json={"lean": None})
+    assert cfg.load(home).source("alpha").lean == ""
+    assert "lean" not in (home / "sources.yaml").read_text()
+    assert client.get("/api/state").json()["leans"][0] == "left"

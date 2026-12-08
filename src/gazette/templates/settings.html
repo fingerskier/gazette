@@ -49,6 +49,9 @@ input:focus, select:focus { outline:2px solid var(--ink); outline-offset:-1px; }
 .dot { width:9px; height:9px; border-radius:50%; background:#bbb; flex:none; }
 .dot.ok { background:var(--ok); } .dot.warn { background:var(--warn); } .dot.bad { background:var(--bad); }
 .lock { font:600 9.5px var(--sans); color:var(--flag); border:1px solid var(--flag); border-radius:2px; padding:1px 4px; letter-spacing:.06em; }
+.leanpip { font:700 9px var(--sans); color:#fff; border-radius:2px; padding:1px 4px; text-transform:uppercase; letter-spacing:.04em; flex:none; }
+.balance { display:flex; height:6px; border-radius:3px; overflow:hidden; margin:-4px 0 9px; background:#e4ded0; }
+.balance span { display:block; }
 .kind { font:600 9.5px var(--sans); text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
 .switch { position:relative; width:30px; height:16px; flex:none; }
 .switch input { opacity:0; width:0; height:0; }
@@ -179,6 +182,7 @@ dialog .hint { font:12px var(--sans); color:var(--muted); margin:-2px 0 10px 118
 <div id="toast"></div>
 
 <script>
+const LEAN_COLOURS = {"left": "#1f4e9c", "lean-left": "#6c8fc7", "center": "#8a8478", "lean-right": "#cf7a6a", "right": "#a3260f"};
 const PALETTE = ["#8a2b0f", "#1f4e79", "#2e6b3a", "#7a5c00", "#5b2a6e", "#0f6b6b", "#7a1f4b"];
 let S = null;
 
@@ -283,6 +287,12 @@ function renderWire() {
     const on = g.items.filter(s => s.enabled).length;
     const desk = el("div", {class: "desk", style: {"--c": g.c}},
       el("h3", {}, g.title, el("span", {}, `${on} of ${g.items.length} on`)));
+    const rated = g.items.filter(x => x.lean && x.enabled);
+    if (rated.length) {
+      const counts = S.leans.map(l => [l, rated.filter(x => x.lean === l).length]).filter(([, n]) => n);
+      desk.append(el("div", {class: "balance", title: "Enabled sources by outlet lean: " + counts.map(([l, n]) => `${n} ${l}`).join(", ")},
+        ...counts.map(([l, n]) => el("span", {style: {flex: n, background: LEAN_COLOURS[l]}}))));
+    }
     g.items.forEach(src => desk.append(sourceCard(src, g.c)));
     wire.append(desk);
   }
@@ -306,6 +316,7 @@ function sourceCard(src, c) {
     el("span"));
   return el("div", {class: "card" + (src.enabled ? "" : " off"), style: {"--c": c}, onclick: () => editSource(src)},
     el("div", {class: "row"}, el("span", {class: "dot " + h.cls, title: h.text}), el("span", {class: "name"}, src.name),
+       src.lean ? el("span", {class: "leanpip", style: {background: LEAN_COLOURS[src.lean]}, title: "outlet lean (approximate)"}, src.lean) : null,
        src.private ? el("span", {class: "lock", title: "Private: uses " + (src.secret || "a private feed")}, "PRIVATE") : null, toggle),
     el("div", {class: "row", style: {justifyContent: "space-between", marginTop: "3px"}},
        el("span", {class: "dom"}, src.domain), spark(src.daily, c)),
@@ -334,6 +345,9 @@ function tagPicker(selected, onChange, {general = true} = {}) {
 function field(label, input, hint) {
   return [el("div", {class: "field"}, el("span", {class: "label"}, label), input), hint ? el("div", {class: "hint"}, hint) : null];
 }
+function leanSelect(value) {
+  return el("select", {}, el("option", {value: ""}, "not rated"), ...S.leans.map(l => el("option", {value: l, selected: l === value}, l)));
+}
 function kindSelect(value) {
   const s = el("select", {}, ...S.item_kinds.map(k => el("option", {value: k, selected: k === value}, k)));
   return s;
@@ -343,6 +357,7 @@ function editSource(src) {
   let tags = [...src.tags];
   const name = el("input", {value: src.name});
   const kind = kindSelect(src.item_kind);
+  const lean = leanSelect(src.lean);
   const secret = el("input", {value: src.secret || "", placeholder: "env:MY_TOKEN"});
   const share = el("input", {type: "checkbox", checked: src.private ? src.classify === true : src.classify !== false,
                              style: {justifySelf: "start"}});
@@ -352,6 +367,7 @@ function editSource(src) {
     ...field("Name", name),
     ...field("Tags", tagPicker(tags, t => tags = t), "general puts it in the running for Top Stories; sector tags feed that beat"),
     ...field("Kind", kind, "primary = official record · community = forums and aggregators · news = reporting"),
+    ...field("Lean", lean, "the outlet's usual left-right position, for the balance views; leave unrated for wires, world and trade press"),
     ...field("Secret", secret, "for private feeds: a reference like env:NAME, used where the URL says {secret}"),
     ...field("Classify", share, src.private ? "off by default for private sources: tick to send this source's items to the classifier"
                                             : "send headlines and summaries to the classifier (TypeSafe Jev)"),
@@ -363,7 +379,7 @@ function editSource(src) {
       el("span", {}, el("button", {class: "ghost small", onclick: () => dlg.close()}, "Cancel"), " ",
         el("button", {class: "small", onclick: async e => {
           const r = await act(e.target, () => api("PATCH", `/api/sources/${src.id}`,
-            {name: name.value.trim() || null, tags, item_kind: kind.value, secret: secret.value.trim() || null,
+            {name: name.value.trim() || null, tags, item_kind: kind.value, secret: secret.value.trim() || null, lean: lean.value || null,
              classify: share.checked === !src.private ? null : share.checked}), "Saved");
           if (r) dlg.close(); }}, "Save"))));
   dlg.showModal();
@@ -378,6 +394,7 @@ async function addSource() {
   const id = el("input", {value: found.suggested_id});
   const name = el("input", {value: found.title || ""});
   const kind = kindSelect("news");
+  const lean = leanSelect("");
   const secret = el("input", {placeholder: "env:MY_TOKEN (private feeds only)"});
   dlg.replaceChildren(
     el("h3", {}, found.title || "New source"), el("div", {class: "dom"}, found.feed_url),
@@ -385,12 +402,13 @@ async function addSource() {
     el("ul", {class: "latest"}, ...found.latest.map(t => el("li", {}, t))),
     ...field("Id", id), ...field("Name", name),
     ...field("Tags", tagPicker(tags, t => tags = t), "pick the beat(s) it feeds; general = Top Stories"),
-    ...field("Kind", kind), ...field("Secret", secret),
+    ...field("Kind", kind), ...field("Lean", lean), ...field("Secret", secret),
     el("div", {class: "bar"}, el("span"), el("span", {},
       el("button", {class: "ghost small", onclick: () => dlg.close()}, "Cancel"), " ",
       el("button", {class: "small", onclick: async e => {
         const r = await act(e.target, () => api("POST", "/api/sources", {id: id.value.trim(), kind: "rss", url: found.feed_url,
-          name: name.value.trim(), tags, item_kind: kind.value, secret: secret.value.trim() || null}), `Added ${name.value || id.value}`);
+          name: name.value.trim(), tags, item_kind: kind.value, secret: secret.value.trim() || null,
+          lean: lean.value || null}), `Added ${name.value || id.value}`);
         if (r) { dlg.close(); document.getElementById("addUrl").value = ""; } }}, "Add source"))));
   dlg.showModal();
 }

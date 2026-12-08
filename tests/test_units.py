@@ -166,3 +166,21 @@ def test_sector_tag_needs_majority_of_coverage(home):
     assert wire.sectors == []  # one tech outlet carrying wire copy
     assert trade.sectors == []  # tie is not a majority
     assert keyword.sectors == ["Technology"]
+
+
+def test_story_coverage_counts_publishers_by_outlet_lean():
+    from gazette.collate import coverage
+    from gazette.config import Config, Source, parse_profile
+    from gazette.models import Item, Story, WrittenStory
+
+    config = Config(home=None, profile=parse_profile({}), sources=[  # type: ignore[arg-type]
+        Source(id="l", kind="rss", url="x", lean="left"), Source(id="l2", kind="rss", url="x", lean="lean-left"),
+        Source(id="l3", kind="rss", url="x", lean="left"), Source(id="w", kind="rss", url="x")])
+    item = lambda sid, pub, n: Item(sid, f"https://{sid}.test/{n}", "t", "s", pub, None)
+    story = Story([item("l", "Left Daily", 1), item("l", "Left Daily", 2), item("l2", "Leanish", 3),
+                   item("l3", "Left Weekly", 4), item("w", "Wire", 5)])
+    coverage([story], config)
+    assert story.coverage == {"left": 2, "lean-left": 1}
+    assert WrittenStory("h", [], "g", coverage=story.coverage).one_sided == "left"
+    assert WrittenStory("h", [], "g", coverage={"left": 2, "center": 1}).one_sided is None
+    assert WrittenStory("h", [], "g", coverage={"right": 2}).one_sided is None  # too few to say

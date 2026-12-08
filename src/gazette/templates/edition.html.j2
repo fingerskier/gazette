@@ -57,6 +57,10 @@ ol.refs a { color:var(--ink); }
 .partisan { color:#5b2a6e; text-transform:uppercase; letter-spacing:.06em; }
 .frame { position:relative; color:#5b2a6e; border:1px solid #5b2a6e; border-radius:9px; padding:1px 7px; overflow:hidden;
   background:linear-gradient(90deg, rgba(91,42,110,.18) var(--p), transparent var(--p)); }
+.cover { display:inline-flex; align-items:center; gap:2px; font:600 9px "Helvetica Neue",Arial,sans-serif; color:var(--muted); }
+.cover i { display:inline-block; width:15px; height:15px; border-radius:2px; background:#e4ded0; color:#fff; font:700 10px/15px "Helvetica Neue",Arial,sans-serif; text-align:center; font-style:normal; }
+.cover i.on { background:var(--l); }
+.blind { color:var(--flag); text-transform:uppercase; letter-spacing:.06em; }
 .glance { display:grid; grid-template-columns:auto 1fr; gap:6px 12px; align-items:center; padding:10px 0 12px;
   border-bottom:1px solid var(--rule); font:600 10.5px/1.2 "Helvetica Neue",Arial,sans-serif; color:var(--muted);
   text-transform:uppercase; letter-spacing:.08em; }
@@ -76,12 +80,18 @@ ol.refs a { color:var(--ink); }
 {% set TOPIC_COLOURS = {"politics":"#5b2a6e","world":"#7a1f1f","business":"#1f4e79","technology":"#0f6b6b","health":"#2e6b3a",
   "religion":"#7a5c00","crime":"#3d3d3d","disaster":"#a3480f","society":"#6b4e7a","sports":"#2b5e2b","unclear":"#bdb6a6"} %}
 {% set TONE_COLOURS = ["#a3260f","#d9a07f","#bdb6a6","#9cc08a","#2e6b3a"] %}
-{% macro signals(sg) -%}
-{% if sg %}<div class="sig">
-  {%- if sg.topic %}<span class="topic" style="--t:{{ TOPIC_COLOURS[sg.topic] }}">{{ sg.topic }}</span>{% endif %}
-  {%- if sg.tone is not none %}<span class="tone" title="judged {{ sg.tone_label }} news for those affected"><span class="bar"><b style="left:{{ (sg.tone / 4 * 100)|round(1) }}%"></b></span>{{ sg.tone_label }} news</span>{% endif %}
-  {%- for f, n in sg.forms.items() %}<span class="form {{ f }}" title="{{ n }} of {{ sg.judged }} reports read as {{ f }}">{{ f }}{% if sg.judged > 1 %} {{ n }}/{{ sg.judged }}{% endif %}</span>{% endfor %}
-  {%- if sg.is_partisan %}<span class="partisan" title="left and right disagree on this issue">◐ partisan issue</span>
+{% set LEANS = [("left","#1f4e9c","L"),("lean-left","#6c8fc7","l"),("center","#8a8478","C"),("lean-right","#cf7a6a","r"),("right","#a3260f","R")] %}
+{% macro coverage(st) -%}
+{% if st.coverage %}<span class="cover" title="Covered by {% for key, _c, _a in LEANS %}{% if st.coverage.get(key) %}{{ st.coverage[key] }} {{ key }} {% endif %}{% endfor %}outlets (outlet lean, not article lean)">
+L {% for key, colour, abbr in LEANS %}<i class="{{ 'on' if st.coverage.get(key) }}" style="--l:{{ colour }}">{{ st.coverage.get(key) or '' }}</i>{% endfor %} R</span>
+{%- if st.one_sided %}<span class="blind" title="At least three rated outlets covered this, all on the {{ st.one_sided }}">covered only on the {{ st.one_sided }}</span>{% endif %}{% endif %}
+{%- endmacro %}
+{% macro signals(sg, st=none) -%}
+{% if sg or (st and st.coverage) %}<div class="sig">{% if st %}{{ coverage(st) }}{% endif %}
+  {%- if sg and sg.topic %}<span class="topic" style="--t:{{ TOPIC_COLOURS[sg.topic] }}">{{ sg.topic }}</span>{% endif %}
+  {%- if sg and sg.tone is not none %}<span class="tone" title="judged {{ sg.tone_label }} news for those affected"><span class="bar"><b style="left:{{ (sg.tone / 4 * 100)|round(1) }}%"></b></span>{{ sg.tone_label }} news</span>{% endif %}
+  {%- for f, n in (sg.forms.items() if sg else []) %}<span class="form {{ f }}" title="{{ n }} of {{ sg.judged }} reports read as {{ f }}">{{ f }}{% if sg.judged > 1 %} {{ n }}/{{ sg.judged }}{% endif %}</span>{% endfor %}
+  {%- if sg and sg.is_partisan %}<span class="partisan" title="left and right disagree on this issue">◐ partisan issue</span>
     {%- for f, p in sg.frames.items() %}<span class="frame" style="--p:{{ (p * 100)|round }}%" title="coverage frames it in {{ f }} terms ({{ (p * 100)|round|int }}%)">{{ f }}</span>{% endfor %}
   {%- endif %}
 </div>{% endif %}
@@ -105,7 +115,7 @@ ol.refs a { color:var(--ink); }
 
 <div class="lead">
   <h2>{{ e.headline }}</h2>
-  {% if e.lead %}<div class="grade lead-grade {{ e.lead.grade.split()[0] }}">{{ e.lead.grade }}</div>{{ signals(e.lead.signals) }}{% endif %}
+  {% if e.lead %}<div class="grade lead-grade {{ e.lead.grade.split()[0] }}">{{ e.lead.grade }}</div>{{ signals(e.lead.signals, e.lead) }}{% endif %}
   <p>{{ seg(e.lede) }}</p>
   {% if e.lead and e.lead.body %}<ul class="also">{% for s in e.lead.body %}<li>{{ seg(s) }}</li>{% endfor %}</ul>{% endif %}
 </div>
@@ -118,7 +128,7 @@ ol.refs a { color:var(--ink); }
     <article>
       <h4>{{ st.headline }}</h4>
       <div class="grade {{ st.grade.split()[0] }}">{{ st.grade }}{% if st.sectors and section.title == 'Top Stories' %} · {{ st.sectors|join(', ') }}{% endif %}</div>
-      {{ signals(st.signals) }}
+      {{ signals(st.signals, st) }}
       {% for s in st.body %}<p>{{ seg(s) }}</p>{% endfor %}
     </article>
   {% endfor %}
@@ -135,6 +145,7 @@ ol.refs a { color:var(--ink); }
   </ol>
   <p class="meta">Written by {{ e.writer }}. Qualified copy is marked; every citation links to an item the engine fetched.
   {% if g %}<br>Topic, good/bad news, kind of writing, partisanship and framing are machine judgments (TypeSafe Jev), shown only when the model is confident; framing describes the values the coverage appeals to, not the outlet's politics.{% endif %}
+  The coloured squares count the outlets that carried each story by their usual lean (left to right), as rated for the outlet, not the article.
   {% for n in e.notes %}<br>{{ n }}{% endfor %}
   {% if e.source_errors %}<br>Sources unavailable this edition: {{ e.source_errors|join(', ') }}.{% endif %}</p>
 </footer>

@@ -56,6 +56,7 @@ class Story:
     items: list[Item]
     sectors: list[str] = field(default_factory=list)
     signals: Signals | None = None  # set when the classifier ran
+    coverage: dict[str, int] = field(default_factory=dict)  # outlet lean -> publishers covering it
 
     @property
     def publishers(self) -> set[str]:
@@ -96,6 +97,20 @@ class WrittenStory:
     grade: str
     sectors: list[str] = field(default_factory=list)
     signals: Signals | None = None
+    coverage: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def one_sided(self) -> str | None:
+        """'left' or 'right' when at least three rated outlets covered it, all on one side."""
+        left = self.coverage.get("left", 0) + self.coverage.get("lean-left", 0)
+        right = self.coverage.get("right", 0) + self.coverage.get("lean-right", 0)
+        if left + right + self.coverage.get("center", 0) < 3:
+            return None
+        if left and not right and not self.coverage.get("center"):
+            return "left"
+        if right and not left and not self.coverage.get("center"):
+            return "right"
+        return None
 
 
 @dataclass

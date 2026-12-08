@@ -5,17 +5,23 @@
 # item_kind:  news | primary (official record) | community
 # secret:     credential reference (env:NAME); use {secret} in url or headers
 # private:    true for sources only you can access (implied by secret)
+# lean:       optional outlet lean: left | lean-left | center | lean-right | right. Approximate,
+#             about the outlet, not any article; powers the coverage-balance views. Leave it
+#             out where the left-right axis does not apply (wires abroad, trade press, government).
+# classify:   true/false to override whether items go to the classifier (private: default false)
 sources:
   - id: bbc-world
     kind: rss
     name: BBC News
     url: https://feeds.bbci.co.uk/news/world/rss.xml
     tags: [general]
+    lean: center
   - id: npr-news
     kind: rss
     name: NPR
     url: https://feeds.npr.org/1001/rss.xml
     tags: [general]
+    lean: lean-left
   - id: guardian-world
     kind: rss
     name: The Guardian

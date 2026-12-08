@@ -27,7 +27,6 @@ from starlette.routing import Route
 
 from . import config as cfg
 from . import paths, pipeline, sources
-from .collate import _keyword_hits
 from .llm import LLMError, from_config
 from .settings import Editor
 from .store import Store
@@ -99,27 +98,28 @@ def state(home: Path, now: datetime | None = None) -> dict:
     start = (now - timedelta(days=SPARK_DAYS - 1)).date()
     week = now - timedelta(days=7)
     tags_by_source = {s.id: set(s.tags) for s in config.sources}
+    hay = {i.id: f"{i.title} {i.summary[:600]}".lower() for i in recent}
     sectors = []
     for sector in config.profile.sectors:
         daily = [0] * SPARK_DAYS
         keyword_hits = dict.fromkeys(sector.keywords, 0)
+        by_lower = {kw.lower(): kw for kw in sector.keywords}
+        # One alternation per beat, longest phrases first, instead of one search per keyword.
+        alternation = "|".join(re.escape(k) for k in sorted(by_lower, key=len, reverse=True))
+        pattern = re.compile(rf"\b(?:{alternation})\b") if by_lower else None
+        sector_tags = set(sector.tags)
         for item in recent:
             when = item.published or now
-            tagged = bool(tags_by_source.get(item.source_id, set()) & set(sector.tags))
+            hits = {by_lower[m] for m in pattern.findall(hay[item.id])} if pattern else set()
+            if when >= week:
+                for kw in hits:
+                    keyword_hits[kw] += 1
             beat = judged.get(item.id, {}).get("beat:" + sector.name)
             if beat is not None:  # the classifier decides placement when it has judged the item
-                tagged = False
-            matched = False
-            if when >= week:
-                for kw in sector.keywords:
-                    if _keyword_hits(cfg.Sector(name="", keywords=[kw]), item):
-                        keyword_hits[kw] += 1
-                        matched = True
-            else:
-                matched = bool(_keyword_hits(sector, item))
-            if beat is not None:
                 matched = float(beat[1].get("noul", 0)) >= 0.5
-            if matched or tagged:
+            else:
+                matched = bool(hits) or bool(tags_by_source.get(item.source_id, set()) & sector_tags)
+            if matched:
                 idx = (when.astimezone(UTC).date() - start).days
                 if 0 <= idx < SPARK_DAYS:
                     daily[idx] += 1
@@ -131,7 +131,7 @@ def state(home: Path, now: datetime | None = None) -> dict:
             "id": s.id, "kind": s.kind, "name": s.name or s.id, "url": s.url,
             "domain": urlsplit(s.url).netloc.removeprefix("www.") if s.url else s.kind.replace("_", " "),
             "tags": s.tags, "item_kind": s.item_kind, "secret": s.secret, "private": s.private,
-            "enabled": s.enabled, "params": s.params, "classify": s.classify,
+            "enabled": s.enabled, "params": s.params, "classify": s.classify, "lean": s.lean,
             "health": health.get(s.id), "daily": volume.get(s.id, [0] * SPARK_DAYS),
         }
 
@@ -142,6 +142,7 @@ def state(home: Path, now: datetime | None = None) -> dict:
         "days": [(start + timedelta(days=i)).isoformat() for i in range(SPARK_DAYS)],
         "sources": [source_view(s) for s in config.sources],
         "sectors": sectors,
+        "leans": list(cfg.LEANS),
         "editions": [{"name": e.name, "title": e.title, "window_hours": e.window_hours, "top": e.top,
                       "per_sector": e.per_sector} for e in p.editions.values()],
         "archive": {"path": p.archive.path, "index": p.archive.index} if p.archive else None,
@@ -220,7 +221,7 @@ def create_app(home: Path, *, client=None, model_factory=from_config, allowed_ho
     async def add_source(request: Request) -> Response:
         data = await body(request)
         row = {k: data.get(k) for k in ("id", "kind", "name", "url", "tags", "item_kind", "secret",
-                                         "private", "params")}
+                                         "private", "params", "lean")}
         row["kind"] = row["kind"] or "rss"
         row["item_kind"] = row["item_kind"] or "news"
         if data.get("headers"):

@@ -69,7 +69,7 @@ def write_extractive(story: Story, numbers: Numbering) -> WrittenStory:
     for item in others[:5]:
         body.append(Segment(text=f"{item.publisher}: {item.title}", cites=[numbers.cite(item)]))
     return WrittenStory(headline=lead.title, body=body, grade=story.grade, sectors=list(story.sectors),
-                        signals=story.signals)
+                        signals=story.signals, coverage=dict(story.coverage))
 
 
 def validate_segment(raw: object, valid: set[int]) -> Segment | None:
@@ -184,7 +184,7 @@ def write_edition(
                 body = [s for s in (validate_segment(b, valid) for b in raw.get("body") or []) if s]
                 if body and raw.get("headline"):
                     written[id(story)] = WrittenStory(str(raw["headline"]).strip(), body, story.grade,
-                                                      list(story.sectors), story.signals)
+                                                      list(story.sectors), story.signals, dict(story.coverage))
             if reply.get("headline"):
                 headline = str(reply["headline"]).strip()
             lede = validate_segment(reply.get("lede"), valid)

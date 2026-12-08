@@ -22,7 +22,7 @@ SECRET_REF = re.compile(r"^env:[A-Za-z_][A-Za-z0-9_]*$")
 SOURCE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 LLM_CONNECTION_FIELDS = ("backend", "provider", "model", "base_url", "api_key")
 EDITABLE_SOURCE_FIELDS = ("name", "url", "tags", "item_kind", "secret", "private", "enabled", "params", "headers",
-                          "classify")
+                          "classify", "lean")
 
 
 def _yaml() -> YAML:
