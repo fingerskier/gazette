@@ -12,7 +12,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import feedparser
 import httpx
@@ -207,9 +207,12 @@ def _abstract(index: dict | None) -> str:
 def search_openalex(src: Source, query: str, client: httpx.Client, limit: int) -> list[Item]:
     """Scholarly works from OpenAlex, newest decade by default (params.filter overrides)."""
     since = datetime.now(UTC).year - int(src.params.get("years", 10))
-    params = {"search": query, "per_page": str(min(limit, 10)),
-              "filter": src.params.get("filter", f"from_publication_date:{since}-01-01"),
-              "select": "id,title,publication_date,doi,primary_location,cited_by_count,abstract_inverted_index"}
+    flt = src.params.get("filter", f"from_publication_date:{since}-01-01")
+    if src.params.get("open_access"):
+        flt += ",is_oa:true"  # only works anyone can read
+    params = {"search": query, "per_page": str(min(limit, 10)), "filter": flt,
+              "select": "id,title,publication_date,doi,primary_location,best_oa_location,cited_by_count,"
+                        "abstract_inverted_index"}
     if src.params.get("mailto"):
         params["mailto"] = src.params["mailto"]
     if src.secret:
@@ -220,7 +223,10 @@ def search_openalex(src: Source, query: str, client: httpx.Client, limit: int) -
     for work in resp.json().get("results", []):
         loc = work.get("primary_location") or {}
         venue = (loc.get("source") or {}).get("display_name") or "OpenAlex"
-        url = work.get("doi") or loc.get("landing_page_url") or work.get("id", "")
+        oa = work.get("best_oa_location") or {}
+        # Link the readable open-access copy when there is one, else the DOI.
+        url = (oa.get("landing_page_url") or oa.get("pdf_url") if src.params.get("open_access") else None) \
+            or work.get("doi") or loc.get("landing_page_url") or work.get("id", "")
         abstract = clean_text(_abstract(work.get("abstract_inverted_index")), 700)
         items.append(Item(
             source_id=src.id, url=url, title=clean_text(work.get("title"), 300),
@@ -230,10 +236,56 @@ def search_openalex(src: Source, query: str, client: httpx.Client, limit: int) -
     return [i for i in items if i.url and i.title]
 
 
+def search_doaj(src: Source, query: str, client: httpx.Client, limit: int) -> list[Item]:
+    """Articles in open-access journals listed by the Directory of Open Access Journals."""
+    safe = re.sub(r'[\\/:"()\[\]{}^~*?!+&|-]+', " ", query).strip()
+    resp = _request(src, client, "https://doaj.org/api/search/articles/" + quote(safe),
+                    params={"pageSize": str(min(limit, 10))})
+    items = []
+    for hit in resp.json().get("results", []):
+        bib = hit.get("bibjson") or {}
+        links = bib.get("link") or []
+        url = next((l.get("url") for l in links if l.get("type") == "fulltext"), None) or \
+            next((l.get("url") for l in links), None)
+        if not url or not bib.get("title"):
+            continue
+        year = bib.get("year")
+        items.append(Item(
+            source_id=src.id, url=url, title=clean_text(bib["title"], 300),
+            summary=clean_text(bib.get("abstract"), 700),
+            publisher=(bib.get("journal") or {}).get("title") or "DOAJ",
+            published=_iso(f"{year}-01-01") if year and str(year).isdigit() else None, kind=src.item_kind,
+        ))
+    return items
+
+
+def search_arxiv(src: Source, query: str, client: httpx.Client, limit: int) -> list[Item]:
+    """Preprints from arXiv: every keyword first, any keyword if that finds nothing."""
+    words = keywords(query, 4) or [query]
+    items: list[Item] = []
+    for joiner in (" AND ", " OR "):
+        resp = _request(src, client, "https://export.arxiv.org/api/query", params={
+            "search_query": joiner.join(f"all:{w}" for w in words), "max_results": str(min(limit, 10)),
+            "sortBy": "relevance"})
+        for e in feedparser.parse(resp.content).entries:
+            cat = (e.get("arxiv_primary_category") or {}).get("term", "")
+            items.append(Item(
+                source_id=src.id, url=e.get("link", ""), title=clean_text(e.get("title"), 300),
+                summary=clean_text(e.get("summary"), 700),
+                publisher=f"arXiv {cat}".strip(), published=struct_time(e.get("published_parsed")),
+                kind=src.item_kind,
+            ))
+        if items or len(words) < 2:
+            break
+    return [i for i in items if i.url]
+
+
 SEARCHERS: dict[str, Callable[[Source, str, httpx.Client, int], list[Item]]] = {
     "wordpress": search_wordpress,
     "socrata": search_socrata,
     "openalex": search_openalex,
+    "doaj": search_doaj,
+    "arxiv": search_arxiv,
 }
 
 

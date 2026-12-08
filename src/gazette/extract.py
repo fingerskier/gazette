@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
+from urllib.robotparser import RobotFileParser
 
 import warnings
 
@@ -15,6 +17,8 @@ with warnings.catch_warnings():  # trafilatura's urllib3 import warns about opti
 
 from .models import Item
 
+ROBOTS_AGENT = "gazette"  # the product token in USER_AGENT, as robots.txt rules name it
+
 MAX_CHARS = 20000
 SKIP_HOSTS = {"news.google.com", "news.ycombinator.com", "en.wikipedia.org"}
 
@@ -24,7 +28,47 @@ def extractable(item: Item) -> bool:
     return not item.text and item.kind in ("news", "primary") and host not in SKIP_HOSTS
 
 
-def extract_one(item: Item, client: httpx.Client) -> str:
+class RobotsDisallowed(RuntimeError):
+    pass
+
+
+class Robots:
+    """robots.txt per host, fetched once per run through the (polite) client."""
+
+    def __init__(self, client: httpx.Client):
+        self.client = client
+        self.rules: dict[str, RobotFileParser | bool] = {}
+        self.lock = threading.Lock()
+
+    def allowed(self, url: str) -> bool:
+        parts = urlsplit(url)
+        origin = f"{parts.scheme}://{parts.netloc}"
+        with self.lock:
+            rules = self.rules.get(origin)
+            if rules is None:
+                rules = self._fetch(origin)
+                self.rules[origin] = rules
+        if isinstance(rules, bool):
+            return rules
+        return rules.can_fetch(ROBOTS_AGENT, url)
+
+    def _fetch(self, origin: str) -> RobotFileParser | bool:
+        try:
+            resp = self.client.get(origin + "/robots.txt")
+        except httpx.HTTPError:
+            return False  # unreachable or cooling down: do not fetch pages either
+        if resp.status_code >= 500:
+            return False  # RFC 9309: a server error means assume complete disallow
+        if resp.status_code >= 400:
+            return True  # no robots.txt: no restrictions
+        parser = RobotFileParser()
+        parser.parse(resp.text.splitlines())
+        return parser
+
+
+def extract_one(item: Item, client: httpx.Client, robots: Robots | None = None) -> str:
+    if robots is not None and not robots.allowed(item.url):
+        raise RobotsDisallowed("robots.txt disallows fetching this page")
     resp = client.get(item.url)
     resp.raise_for_status()
     if "html" not in resp.headers.get("content-type", "html"):
@@ -38,10 +82,11 @@ def extract_texts(items: list[Item], client: httpx.Client, limit: int, workers: 
     """Fill item.text for up to `limit` extractable items, in order. Returns failures by URL."""
     targets = [i for i in items if extractable(i)][:limit]
     failures: dict[str, str] = {}
+    robots = Robots(client)
 
     def run(item: Item):
         try:
-            return item, extract_one(item, client)
+            return item, extract_one(item, client, robots)
         except Exception as exc:  # noqa: BLE001 - paywalls, 403s and timeouts are routine
             return item, exc
 

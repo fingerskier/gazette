@@ -167,7 +167,7 @@ def suggest_id(url: str, taken: set[str]) -> str:
 
 
 def create_app(home: Path, *, client=None, model_factory=from_config, allowed_hosts=None) -> Starlette:
-    http = client or sources.make_client()
+    http = client or sources.make_client(state_dir=paths.state_dir(home))
 
     async def body(request: Request) -> dict:
         try:

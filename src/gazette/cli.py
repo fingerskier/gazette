@@ -58,7 +58,7 @@ def cmd_sources(args) -> int:
             "secret": args.secret, "private": args.private,
         })
         if new.kind == "rss":  # prove it works before saving
-            items = sources.ADAPTERS[new.kind](new, sources.make_client())
+            items = sources.ADAPTERS[new.kind](new, sources.make_client(state_dir=paths.state_dir(paths.user_dir(args.home))))
             print(f"fetched {len(items)} items from {url}")
         cfg.save_sources(home, srcs + [new])
         print(f"added {sid}")
@@ -80,7 +80,7 @@ def cmd_sources(args) -> int:
 
 def discover_feed(url: str) -> str:
     try:
-        return sources.discover_feed(url, sources.make_client())
+        return sources.discover_feed(url, sources.make_client(state_dir=paths.state_dir(paths.user_dir(args.home))))
     except sources.DiscoveryError as exc:
         raise SystemExit(str(exc)) from exc
 

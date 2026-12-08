@@ -26,7 +26,7 @@ class FetchReport:
 
 
 def fetch(config: Config, client: httpx.Client | None = None, now: datetime | None = None) -> FetchReport:
-    client = client or sources.make_client()
+    client = client or sources.make_client(state_dir=paths.state_dir(config.home))
     now = now or datetime.now(UTC)
     items, errors = sources.fetch_all(config.sources, client)
     store = Store(paths.state_dir(config.home) / "gazette.db")
@@ -90,7 +90,7 @@ def brief(
         if jev:
             try:
                 judge.annotate(config, store, jev, top + [s for ss in sectors.values() for s in ss],
-                               client or sources.make_client(), usage)
+                               client or sources.make_client(state_dir=paths.state_dir(config.home)), usage)
             except judge.JudgeError as exc:
                 notes.append(f"classifier failed during the frame pass ({exc})")
             notes.append(judge.usage_note(usage))

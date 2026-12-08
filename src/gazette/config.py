@@ -15,12 +15,13 @@ from typing import Any
 import yaml
 
 FEED_KINDS = ("rss", "federal_register")  # polled for every edition
-SEARCH_KINDS = ("wordpress", "socrata", "openalex")  # queried live by ask mode, never polled
+SEARCH_KINDS = ("wordpress", "socrata", "openalex", "doaj", "arxiv")  # queried live by ask mode, never polled
 SOURCE_KINDS = FEED_KINDS + SEARCH_KINDS
 ITEM_KINDS = ("news", "primary", "community", "reference", "research", "data")
 # What briefs print. Research, data and reference items support ask-mode reports instead.
 NEWS_KINDS = ("news", "primary", "community")
-SEARCH_ITEM_KINDS = {"wordpress": "research", "socrata": "data", "openalex": "research"}
+SEARCH_ITEM_KINDS = {"wordpress": "research", "socrata": "data", "openalex": "research", "doaj": "research",
+                     "arxiv": "research"}
 STYLES = ("synopsis", "full")  # one-page TLDR with links, or the full newspaper
 # Outlet lean on the US left-right axis, as media-bias raters describe outlets. Optional and
 # approximate; describes the outlet, never a single article.

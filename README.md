@@ -18,8 +18,8 @@ newsprint edition with written stories and numbered citations.
   fetched item is marked unverified, disputed, opinion or uncited. Citations that don't
   point to a fetched item are removed, and the copy is marked "citation removed".
 
-Status: early. Briefs, ask mode and the settings desk work end to end; scheduling and the
-agent (MCP) interface come next.
+Status: early. Briefs, ask mode, the settings desk and scheduled briefs work end to end; the
+agent (MCP) interface comes next.
 
 ## Quick start
 
@@ -63,10 +63,42 @@ They come in two ways:
   - `kind: wordpress, url: https://site` uses the site search of WordPress sites (many think tanks and
     pollsters).
   - `kind: socrata, url: https://data.texas.gov` searches an open-data catalog's datasets.
-  - `kind: openalex` searches scholarly works (newest ten years by default).
+  - `kind: openalex` searches scholarly works (newest ten years by default;
+    `params: {open_access: true}` keeps only works anyone can read and links the readable copy).
+  - `kind: doaj` searches open-access journals (Directory of Open Access Journals).
+  - `kind: arxiv` searches arXiv preprints.
 
 Site searches and catalogs match every word, so when a whole question finds nothing,
 gazette searches its main keywords separately and ranks results by how many they match.
+
+## Scheduling
+
+`integrations/hermes/gazette-brief.sh EDITION` writes a brief, opens it in the browser, and
+prints a one-line notice and the file path. Any scheduler can run it. With
+[Hermes Agent](https://github.com/NousResearch/hermes-agent) cron, put a two-line wrapper per
+edition in `~/.hermes/scripts/` (for example `exec /path/to/gazette/integrations/hermes/gazette-brief.sh morning`)
+and create a script-only job:
+
+```
+hermes cron create "0 7 * * *" --script gazette-morning.sh --no-agent --catch-up on \
+  --timezone America/Chicago --name "Gazette morning brief"
+```
+
+The script launches the browser as its own unit (`uwsm app` or `systemd-run --user`) so it
+does not die with the scheduler. Set `GAZETTE_NO_OPEN=1` to skip opening.
+
+## Being a good citizen
+
+Gazette reads other people's sites, so it paces itself (`src/gazette/polite.py`):
+
+- One request at a time per host, at least a second apart (three for arXiv).
+- A host that answers 429 or 503 is left alone for as long as its Retry-After says, or an
+  hour if it doesn't say. A bot challenge, or a 403 on an API or feed, earns 12 hours.
+  Cooling hosts are skipped and reported, and the cooldowns
+  (`<user dir>/state/cooldowns.json`) carry over to the next run. A paywall 403 on one
+  article does not count.
+- Feeds are fetched with conditional GET, so an unchanged feed costs the site a 304.
+- Article text is only fetched where robots.txt allows it.
 
 ## Balance
 
@@ -172,9 +204,10 @@ publicly served pages only.
 ```
 src/gazette/
   sources.py    feed adapters: rss, federal_register; feed discovery
+  polite.py     per-host pacing, cooldowns, conditional GET
   search.py     ask-mode search: news providers, searchable sources (wordpress, socrata,
                 openalex), Google News link resolution
-  extract.py    article text extraction
+  extract.py    article text extraction (robots.txt-aware)
   ask.py        search → follow up → extract → group → write → archive
   archive.py    raw topic aggregates (Markdown) and their index
   store.py      SQLite item store, deduplicated by normalized URL

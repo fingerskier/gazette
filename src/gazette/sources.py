@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import html
 import re
+from pathlib import Path
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -134,7 +135,16 @@ ADAPTERS: dict[str, Adapter] = {
 }
 
 
-def make_client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
+def make_client(transport: httpx.BaseTransport | None = None, state_dir: Path | None = None) -> httpx.Client:
+    """An HTTP client for reading the web.
+
+    Without an explicit transport (tests pass one), requests go through PoliteTransport:
+    per-host spacing, cooldowns for hosts that push back, and conditional GET for feeds,
+    with cooldowns and the feed cache kept in `state_dir` when given.
+    """
+    if transport is None:
+        from .polite import PoliteTransport
+        transport = PoliteTransport(state_dir=state_dir)
     return httpx.Client(
         headers={"User-Agent": USER_AGENT, "Accept": "*/*"},
         timeout=httpx.Timeout(20.0),

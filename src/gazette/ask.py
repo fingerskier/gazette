@@ -126,7 +126,7 @@ def ask(
 ) -> AskResult:
     now = now or datetime.now(UTC)
     scfg = config.profile.search
-    client = client or sources.make_client()
+    client = client or sources.make_client(state_dir=paths.state_dir(config.home))
     db = paths.state_dir(config.home) / "gazette.db"
     notes: list[str] = []
     if use_llm and model is None:
@@ -155,7 +155,7 @@ def ask(
     terms = set().union(*(tokens(q) for q in queries))
     items = [i for i in dedupe(items) if relevant(i, terms)]
     items.sort(key=lambda i: (relevance(i, terms), i.published or datetime.min.replace(tzinfo=UTC)), reverse=True)
-    resolved, unresolved = search.resolve_links(items, client, scfg.extract + 8)
+    resolved, unresolved = search.resolve_links(items, client, scfg.extract)  # paced: ~2 requests per link
     if resolved:
         items = dedupe(items)  # resolved links can reveal duplicates of other providers' results
     if unresolved:
